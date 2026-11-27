@@ -108,20 +108,22 @@ private store would mean streaming every playback through this app.
 **Checked** on a local production build against a stand-in for storage, by a
 scripted browser at phone width: 32 checks covering the upload, the progress,
 the replace, the removal, the refusals and an outage. **Not checked:** the
-real store. The live site has no Blob store attached, so on the live site the
-form says video is not switched on. It has also not been tried from a real
-iPhone, which uploads by a different browser mechanism than the one tested
-(the storage library picks it; this app's code is the same either way).
+real store, at the time. **On 2026-11-27 a public Blob store
+(`remotegrowsolutions-uploads`) was attached to the hosting and the site
+redeployed.** A two-second test clip was then sent through the live entry form
+on the demo facility: it uploaded, attached itself to the room's day, ticked
+the canopy line, played on the room page from the store, and came off again
+with Remove. It has still not been tried from a real iPhone, which uploads by
+a different browser mechanism than the one tested (the storage library picks
+it; this app's code is the same either way), and the canopy photo has not
+been sent through the live form.
 
 Still open from this round:
 
-- **Does daily include Saturday and Sunday?** His sheet runs Monday to Friday,
-  so the checklist and the missed-entry rule are weekdays. If daily means
-  seven days, the default list and one test in `weekdaysMissed` change.
-- **Names for the levels.** "Middle" and "Top" are his working words.
-- **What a level costs.** `lib/pricing.ts` prices by facility size alone. No
-  page ties a level to a price, so a reader of the pricing page cannot tell
-  which level the four prices buy.
+- ~~Does daily include Saturday and Sunday?~~ Settled 2026-11-27 by Kevin:
+  weekdays, as his sheet has it, until Jake says otherwise.
+- ~~Names for the levels, and what a level costs.~~ Closed 2026-11-27 by
+  Kevin: Jake confirmed the prices and has not asked for other names.
 - **What the level should drive in the app.** Today it is a label. It could
   set how often the consultant index asks for a review.
 
@@ -311,7 +313,6 @@ See `.env.example`. Three values, all set by Kevin in the Vercel dashboard:
 - The runoff video for `/guide`, and whether the written steps match what he
   shows in it. The steps between his rules are the ordinary method and are a
   draft until he has read them.
-- Whether daily includes the weekend, names and prices for the three levels: all above, under his answers of 2026-11-16.
 - Billing. His notes assume Stripe subscriptions; Stripe's restricted list
   covers cultivation education, and this is cultivation management. Settle
   the processor before designing the billing layer. Nothing here takes money.
@@ -322,7 +323,7 @@ See `.env.example`. Three values, all set by Kevin in the Vercel dashboard:
 
 - **Pulling readings from a vendor.** A facility's API key can be stored (sealed, `lib/secret.ts`) and an Aroya key can be checked against Aroya, which answers whether it works and which rooms it sees. The readings themselves are not pulled yet for any vendor: Aroya's published schema does not describe what its chart endpoint returns, and Growlink and TrolMaster give their reference to key holders. That step is written against the first real key, never a guess. Until then a graph comes from an uploaded export, and "live" is a link to the vendor's own dashboard.
 - **Vendor usernames and passwords.** Never asked for. No vendor offers a way for another app to sign in with them; an API key is what each one issues instead.
-- **Video upload on the live site.** The upload is built (see "The canopy video"), and it is off until a Blob store is attached to the hosting, the same switch the canopy photo waits on. Until then the video line on the checklist is ticked by hand.
+- **Video upload from a real phone.** The upload is on since 2026-11-27 (see "The canopy video") and was tried on the live site from a desktop browser. A real iPhone has not sent one yet.
 - **Calls hosted in the app with notes written automatically.** Possible, and a project of its own: a calling provider for the room and the recording, a transcription service, a model to turn the transcript into notes (which needs an API key, against Kevin's standing rule), and recorded consent from everyone on the call. Today the consultant holds the call wherever he likes and writes the note.
 - **True 3D.** The room drawing is a fixed projected view. It does not rotate and it is not measured from the room.
 - Transcription of calls. The consultant writes the note.
@@ -342,7 +343,7 @@ both set and every gated route re-run; the record below is from that run.
 - [x] Zero accessibility violations at 390 and 1440 on 21 routes (plus a deliberate 404 probe). Findings fixed at the class and re-run: a `/70` opacity on the estimator's tier label, sideways-scrolling tables without keyboard focus (every table), and a grid column on the room page that let the reading table push the page to 780px on a phone.
 - [x] Independent review (a second session, read-only) on 2026-11-04 found eleven issues; all fixed: two open redirects (`next` on the consultant login, `back` on the calendar toggle); past-due events linking to an edit form that could not find them; flips and harvests counting as overdue tasks; the overdue summary naming the newest task as the oldest; "latest reading" chosen by submit time rather than reading day, so a back-filled entry drove the rules; facility passcodes hashed with a single SHA-256 (now scrypt); check-in photos stored with the browser's content type at guessable URLs; facility creation not validating the timezone; the public inquiry form with no rate limit; archived rooms dropped from an event on edit.
 - [x] Zero console errors, zero 4xx on every route except the 404 probe.
-- [ ] `grep -rn PLACEHOLDER`: `SITE.email`, `GUIDE.videoUrl` with the guide's written steps, the names and prices of the three service levels, and whether daily includes the weekend, all listed above.
+- [ ] `grep -rn PLACEHOLDER`: `SITE.email`, and `GUIDE.videoUrl` with the guide's written steps, listed above.
 - [x] Every form submitted in a real browser: inquiry, both logins, room profile, check-in (with the live runoff figure matching the server's), calendar add and toggle, report draft and approve, call write-up with a dated action landing on the calendar, facility creation, passcode reset.
 - [ ] Remote data source verified on the deployment: needs the Neon database attached first.
 - [x] Checked at 320, 390, 768 and 1440: no horizontal overflow on 13 routes at 320 and 768, 22 at 390 and 1440.
@@ -368,7 +369,7 @@ both set and every gated route re-run; the record below is from that run.
 1. Kevin: Vercel > Storage > Create Database > Neon on the `rgs` project. The
    store finds the injected variable by suffix.
 2. Kevin: set `RGS_ADMIN_PASSCODE`. Sign in at `/admin/login`.
-3. Kevin: Vercel > Storage > Create Blob store, for photos.
+3. ~~Kevin: Vercel > Storage > Create Blob store, for photos.~~ Done 2026-11-27: `remotegrowsolutions-uploads`, public, for photos and video.
 4. Create Jake's first facility at `/admin/facilities/new`; tell the grower the
    sign-in name and passcode by phone.
 5. Jake: name the host. Attach the domain, then update `SITE.url`.

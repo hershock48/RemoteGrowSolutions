@@ -39,8 +39,10 @@ export type Flag = {
  * His laminated sheet runs Monday to Friday, so a day is missed when it was a
  * weekday, it is over, and it has no entry. Saturday and Sunday never count
  * against a room, and today never does, because today is not over.
- * PLACEHOLDER: whether "daily" includes the weekend has been asked and not
- * answered. If it does, drop the weekday test below.
+ * Settled 2026-11-27: Kevin's call, to go with weekdays as the sheet has it;
+ * Jake will say if he wants the weekend counted. An entry made on a Saturday
+ * or Sunday is still taken and still drawn. If the weekend is ever owed,
+ * drop the weekday test below.
  */
 export function weekdaysMissed(lastDay: string, today: string): string[] {
   const out: string[] = [];

@@ -67,10 +67,10 @@ export const INCLUDED = [
  * on the pricing page, and one word for two things is how a customer ends up
  * quoted the wrong one.
  *
- * PLACEHOLDER: "Middle" and "Top" are his working words, not names he has
- * chosen for a customer to read. PLACEHOLDER: what a level does to the price
- * is not stated anywhere. lib/pricing.ts prices by facility size alone, and
- * no page claims a price for a level.
+ * The names stay Remote, Middle and Top, and the prices stay as the pricing
+ * page has them, by facility size. Kevin, 2026-11-27: Jake confirmed the
+ * prices and has said nothing about the names, so neither is an open
+ * question any more. No page claims a separate price for a level.
  */
 export const SERVICE_LEVELS = [
   { id: "remote", name: "Remote", reviews: "Your rooms are reviewed once a week.", calls: "One call a week." },
