@@ -253,7 +253,8 @@ See `.env.example`. Three values, all set by Kevin in the Vercel dashboard:
 
 | Variable | Unset means |
 | --- | --- |
-| `RGS_ADMIN_PASSCODE` | The consultant side is **closed** in production. Development falls back to `rgs-dev`. |
+| `RGS_ADMIN_PASSCODE` | The consultant side is **closed** in production. Development falls back to `rgs-dev`. **Make it long.** Four characters is accepted, and four digits is ten thousand guesses: the sign-in page allows five wrong tries per address every ten minutes and thirty an hour overall, counted in memory, which slows a sweep and does not stop one. |
+| `RGS_SECRET_KEY` | Optional. Seals stored vendor API keys (`lib/secret.ts`) and signs the consultant's sign-in cookie (`lib/auth.ts`). Unset, the cookie is signed with the database address and vendor keys are sealed with the consultant passcode, so set this before a real vendor key is stored. Setting or changing it signs the consultant out once. |
 | `DATABASE_URL` (or any `*_DATABASE_URL`) | Production runs on an in-memory embedded Postgres and every consultant screen says so. Nothing survives a restart. |
 | `BLOB_READ_WRITE_TOKEN` | The check-in form says photos are not switched on and saves without one. |
 | `RGS_DATA_DIR` (local only) | Lets `npm start` on the laptop open the seeded on-disk store instead of memory, which is how the gated screens get audited on a production build. Never set on a deployment. |

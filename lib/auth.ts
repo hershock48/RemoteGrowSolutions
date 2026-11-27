@@ -1,10 +1,10 @@
 import "server-only";
 
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import type { Facility } from "./types";
-import { hashPasscode, newSalt } from "./passcode";
-import { backend } from "./store";
+import { adminCookieValue, hashPasscode, newSalt } from "./passcode";
+import { backend, connectionVar } from "./store";
 
 export { hashPasscode, newSalt };
 
@@ -78,11 +78,31 @@ export function adminPasscode(): string | null {
   return usesDemoAdmin() ? DEMO_ADMIN : null;
 }
 
-const adminToken = (passcode: string) => sha(`rgs-admin-v1:${passcode}`);
+/**
+ * THE SECRET THE CONSULTANT COOKIE IS SIGNED WITH (lib/passcode.ts says why it
+ * needs one). RGS_SECRET_KEY when the deployment sets it; otherwise the
+ * database address, which carries the database password and is on every real
+ * deployment. Setting or changing either signs the consultant out once.
+ *
+ * A production process with neither is a demo with nothing real behind it. It
+ * signs with a key made at start-up, so a cookie still cannot be computed
+ * from outside; it just does not outlive the process. Development uses a
+ * fixed word, since its passcode is published in this file anyway.
+ */
+const PROCESS_KEY = randomBytes(32).toString("hex");
+function cookieKey(): string {
+  const v = connectionVar();
+  const secret = process.env.RGS_SECRET_KEY?.trim() || (v ? process.env[v] : "") || "";
+  if (secret) return secret;
+  return process.env.NODE_ENV === "production" ? PROCESS_KEY : "rgs-dev-cookie";
+}
+
+const adminToken = (passcode: string) => adminCookieValue(passcode, cookieKey());
 
 export function adminMatches(candidate: string): boolean {
   const p = adminPasscode();
-  return p !== null && same(adminToken(candidate), adminToken(p));
+  // Hashed first so the comparison takes the same time whatever was typed.
+  return p !== null && same(sha(`rgs-admin-try:${candidate}`), sha(`rgs-admin-try:${p}`));
 }
 
 export async function isAdmin(): Promise<boolean> {

@@ -17,6 +17,17 @@ import type { Inquiry } from "@/lib/types";
  */
 
 const logins = limiter("login", { windowMs: 10 * 60 * 1000, max: 5 });
+/**
+ * Wrong guesses at the consultant door from EVERYONE together. The limit above
+ * is per address, and a guesser with many addresses gets five tries from each.
+ * This one does not care where a guess came from. Thirty an hour is far more
+ * than a person mistyping and makes a sweep of a short passcode take weeks
+ * per server process instead of minutes. The cost is that someone hammering
+ * the door can hold it shut for the consultant too, for up to an hour; that
+ * is the trade the MI Gas admin page already makes. Held in memory like the
+ * other, so it slows a guesser and does not stop one: a long passcode does.
+ */
+const adminDoor = limiter("admin-door", { windowMs: 60 * 60 * 1000, max: 30 });
 /** The one unauthenticated write on the site. Ten an hour from one address is a person; more is a loop. */
 const inquiries = limiter("inquiry", { windowMs: 60 * 60 * 1000, max: 10 });
 
@@ -69,9 +80,10 @@ export async function adminLogin(fd: FormData): Promise<void> {
   const passcode = str(fd, "passcode", 200);
   const next = str(fd, "next", 200);
   const key = await clientKey();
-  if (!logins.allowed(key)) redirect(`/admin/login${q({ err: "slow", next })}`);
+  if (!logins.allowed(key) || !adminDoor.allowed("all")) redirect(`/admin/login${q({ err: "slow", next })}`);
   if (!passcode || !adminMatches(passcode)) {
     logins.fail(key);
+    adminDoor.fail("all");
     redirect(`/admin/login${q({ err: "no", next })}`);
   }
   logins.clear(key);
