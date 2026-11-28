@@ -169,8 +169,9 @@ export async function seedDemo(q: Querier, today: string): Promise<string> {
   const saveCycle = (c: Cycle) => q.query(`INSERT INTO cycles (id, facility_id, room_id, status, data) VALUES ($1, $2, $3, $4, $5::jsonb)`, [c.id, c.facilityId, c.roomId, c.status, j(c)]);
   for (const c of cycles) await saveCycle(c);
 
-  // A finished run on Flower 01 with a note, for the history.
-  await saveCycle({
+  // A finished run on Flower 01 with a note, for the history. Its entries are
+  // written further down, so the run opens to a whole history.
+  const finished: Cycle = {
     id: id("cyc"),
     facilityId: facility.id,
     roomId: rooms[0].id,
@@ -179,9 +180,12 @@ export async function seedDemo(q: Querier, today: string): Promise<string> {
     plannedHarvest: addDays(flips[0], -8),
     status: "harvested",
     harvestedOn: addDays(flips[0], -7),
-    outcome: { dryGrams: 29800, note: "46.6 g/sq ft. Runoff EC ran high from day 35." },
+    // The yield is not repeated in the note: every screen that shows the note
+  // prints the grams per square foot beside it, and it read "46.6 g/sq ft. 46.6 g/sq ft."
+    outcome: { dryGrams: 29800, note: "Runoff EC ran high from day 35." },
     createdAt: now - 121 * DAY,
-  });
+  };
+  await saveCycle(finished);
 
   // Two more finished runs per room so the quarter KPIs have something to
   // average: the run before the current one, and the one before that.
@@ -275,6 +279,51 @@ export async function seedDemo(q: Querier, today: string): Promise<string> {
       { date: addDays(cycle.flipDate, 41), title: "Second defoliation, day 42", kind: "task", owner: "client", source: "manual", roomId: room.id, cycleId: cycle.id, done: fdToday > 43 }
     );
   }
+  // The finished Gelato 41 run on Flower 01 keeps its whole history: every
+  // weekday of its 64 days, with runoff EC climbing from day 35, which is what
+  // its closing note says. Added 2026-11-28. Before this a finished run in the
+  // demo opened to "nothing was entered", on the one screen that exists to
+  // show a run's history.
+  for (let fd = 1; ; fd++) {
+    const day = addDays(finished.flipDate, fd - 1);
+    if (day > finished.harvestedOn!) break;
+    if (!isWeekday(day)) continue;
+    const late = fd > 45;
+    const climb = fd > 35 ? (fd - 35) * 0.05 : 0;
+    const feedEc = late ? 2.6 : 3.0;
+    const base = feedEc * 1.3 + climb;
+    const zones: ZoneRead[] = [];
+    for (let z = 1; z <= 4; z++) {
+      for (const n of [1, 2]) zones.push({ zone: z, source: "plant", n, ec: Math.round((base + rnd(-0.2, 0.2, 2)) * 100) / 100, ph: rnd(5.9, 6.3, 2), ml: rnd(180, 310, 0) });
+    }
+    const agg = runoffFromZones(zones);
+    const c: Checkin = {
+      id: `chk_demo1_${day.replace(/-/g, "")}`,
+      facilityId: facility.id,
+      roomId: rooms[0].id,
+      cycleId: finished.id,
+      at: Date.parse(`${day}T13:30:00Z`),
+      day,
+      dayOfFlower: fd,
+      tempF: rnd(77, 81),
+      rh: late ? rnd(50, 57, 0) : rnd(56, 63, 0),
+      ppfd: rnd(900, 1000, 0),
+      co2: rnd(1050, 1250, 0),
+      feedEc,
+      feedPh: rnd(5.7, 5.9, 2),
+      ...agg,
+      feedMl: built.dailyMl,
+      runoffPct: agg.runoffMl !== undefined ? (agg.runoffMl / built.dailyMl) * 100 : undefined,
+      zones,
+      substrateWc: late ? rnd(42, 50, 0) : rnd(55, 62, 0),
+      substrateEc: Math.round((feedEc * 1.4 + climb) * 100) / 100,
+      dryback: late ? rnd(14, 20, 0) : rnd(8, 12, 0),
+      observations: fd === 36 ? "Runoff EC is up on all four zones. Checking the feed." : fd === 43 ? "Still climbing. Added a flush shot at the end of P2." : NOTES[fd % NOTES.length],
+      submittedBy: "client",
+    };
+    await q.query(`INSERT INTO checkins (id, facility_id, room_id, day, at, data) VALUES ($1, $2, $3, $4, $5, $6::jsonb)`, [c.id, c.facilityId, c.roomId, c.day, c.at, j(c)]);
+  }
+
   // Weekly calls, past and future; one past-due task; a transplant; a review.
   const thisMonday = weekStart(today);
   for (let w = -3; w <= 2; w++) events.push({ date: addDays(thisMonday, w * 7 + 3), title: "Weekly consultation", kind: "call", owner: "rgs", source: "auto", done: w < 0 });

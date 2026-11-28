@@ -220,6 +220,27 @@ harvest dated 18 days back), 19 on the consultant sign-in, 49 unit tests.
 **Still not checked:** any of it on the live site signed in, or from a real
 phone.
 
+### Checked on the live site, signed in (2026-11-28)
+
+Kevin signed in and the round was walked on the live demo facility as
+consultant: the Calendar tab (an item added for the following week landed on
+that week, tomorrow's item was not listed as past due, the item was removed),
+the Videos section, the run pages, a runoff sheet photo (5.8 MB made 0.71 MB
+in the browser, stored, linked from the entry and the runoff card, then taken
+off again) and a two-second test video through `/api/video`, which is the
+route the cookie change of the day before touched. Everything added was
+removed and the demo was left as it was found. **Still not checked:** a real
+phone, and the grower's sign-in on the live site.
+
+It showed one thing about the demo itself: its finished runs had no entries,
+so the one screen that exists to show a run's history opened to "nothing was
+entered". The demo's finished Gelato 41 run on Flower 01 now carries an entry
+for every weekday of its 64 days, with runoff EC climbing from day 35 as its
+closing note says. Its note also repeated the yield that every screen prints
+beside it. The live demo picks this up when "Rebuild the demo facility" is
+pressed, which replaces whatever has been typed into the demo. The demo still
+has no videos, photos or sheet photos in it; those need real files.
+
 ## The Aroya reference (2026-11-16, later the same day)
 
 Jake: Aroya's customer interface is the reference for presenting a profile
