@@ -89,6 +89,14 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
   // The same run, newest first, for the videos, the sheet photos and "all entries".
   const runEntries = rs.map((r) => r.c).sort((a, b) => b.day.localeCompare(a.day) || b.at - a.at);
   const sheets = runEntries.filter((c) => c.sheetUrl);
+  // "Entries by date" is this run's list. An entry that carries an EARLIER
+  // finished run's id is left to that run's own page: listed here by date, the
+  // flower day jumped from 33 back up to 64 with nothing to say a different
+  // run had begun (seen on the demo, 2026-11-28). Entries with no run id, a
+  // veg day or a day between runs, belong to no run page and stay here.
+  const earlierRuns = new Set(past.filter((c) => c.id !== charted?.id).map((c) => c.id));
+  const listed = checkins.filter((c) => !c.cycleId || !earlierRuns.has(c.cycleId));
+  const heldBack = checkins.length - listed.length;
   const t = room.targets;
   const latest = checkins[0];
   const ec = ecSeries(rs, room);
@@ -594,7 +602,15 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           </span>
         </div>
         <div className="mt-3">
-          <EntryLog checkins={checkins} timezone={facility.timezone} editBase={entryHref} moreHref={charted ? `${runHref(charted.id)}#entries` : undefined} />
+          <EntryLog checkins={listed} timezone={facility.timezone} editBase={entryHref} moreHref={charted ? `${runHref(charted.id)}#entries` : undefined} />
+          {heldBack > 0 && (
+            <p className="mt-3 text-xs text-muted">
+              Entries from earlier runs are kept with their run.{" "}
+              <a href="#run" className="font-semibold text-flare hover:underline">
+                Open one under Past runs
+              </a>
+            </p>
+          )}
         </div>
       </section>
 

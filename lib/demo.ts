@@ -181,7 +181,7 @@ export async function seedDemo(q: Querier, today: string): Promise<string> {
     status: "harvested",
     harvestedOn: addDays(flips[0], -7),
     // The yield is not repeated in the note: every screen that shows the note
-  // prints the grams per square foot beside it, and it read "46.6 g/sq ft. 46.6 g/sq ft."
+    // prints the grams per square foot beside it, and it read "46.6 g/sq ft. 46.6 g/sq ft."
     outcome: { dryGrams: 29800, note: "Runoff EC ran high from day 35." },
     createdAt: now - 121 * DAY,
   };
@@ -284,10 +284,22 @@ export async function seedDemo(q: Querier, today: string): Promise<string> {
   // its closing note says. Added 2026-11-28. Before this a finished run in the
   // demo opened to "nothing was entered", on the one screen that exists to
   // show a run's history.
+  // The two notes about the climb go on the first entry at or after day 36
+  // and day 43. Pinned to those exact days they fell on a weekend, and so were
+  // never written, whenever the demo was loaded on the wrong day of the week.
+  const said = { up: false, flush: false };
   for (let fd = 1; ; fd++) {
     const day = addDays(finished.flipDate, fd - 1);
     if (day > finished.harvestedOn!) break;
     if (!isWeekday(day)) continue;
+    let words = NOTES[fd % NOTES.length];
+    if (fd >= 36 && !said.up) {
+      said.up = true;
+      words = "Runoff EC is up on all four zones. Checking the feed.";
+    } else if (fd >= 43 && !said.flush) {
+      said.flush = true;
+      words = "Still climbing. Added a flush shot at the end of P2.";
+    }
     const late = fd > 45;
     const climb = fd > 35 ? (fd - 35) * 0.05 : 0;
     const feedEc = late ? 2.6 : 3.0;
@@ -318,7 +330,7 @@ export async function seedDemo(q: Querier, today: string): Promise<string> {
       substrateWc: late ? rnd(42, 50, 0) : rnd(55, 62, 0),
       substrateEc: Math.round((feedEc * 1.4 + climb) * 100) / 100,
       dryback: late ? rnd(14, 20, 0) : rnd(8, 12, 0),
-      observations: fd === 36 ? "Runoff EC is up on all four zones. Checking the feed." : fd === 43 ? "Still climbing. Added a flush shot at the end of P2." : NOTES[fd % NOTES.length],
+      observations: words,
       submittedBy: "client",
     };
     await q.query(`INSERT INTO checkins (id, facility_id, room_id, day, at, data) VALUES ($1, $2, $3, $4, $5, $6::jsonb)`, [c.id, c.facilityId, c.roomId, c.day, c.at, j(c)]);

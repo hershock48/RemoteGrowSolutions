@@ -241,6 +241,19 @@ beside it. The live demo picks this up when "Rebuild the demo facility" is
 pressed, which replaces whatever has been typed into the demo. The demo still
 has no videos, photos or sheet photos in it; those need real files.
 
+Giving the demo a finished run with entries showed one more thing, on the
+room page: "Entries by date" listed the room's latest entries whatever run
+they came from, so the flower day ran 35, 34, 33 and then 64, 63, with nothing
+to say an earlier run had begun, and "Showing the latest 40 of 61" linked to
+a run with 15. Any real room would have done the same after its second run.
+The list is this run's now. Entries that carry an earlier finished run's id
+are left to that run's page, with a line saying so; entries with no run id (a
+veg day, a day between runs) stay, since no run page would show them. The two
+notes in the demo's finished run were also pinned to flower days 36 and 43,
+which fall on a weekend, and so are never written, when the demo is loaded on
+some days of the week. They go on the first entry at or after those days.
+Checked: 57 and 14 in the scripted browser, 49 unit tests.
+
 ## The Aroya reference (2026-11-16, later the same day)
 
 Jake: Aroya's customer interface is the reference for presenting a profile
