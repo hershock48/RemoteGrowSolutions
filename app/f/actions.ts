@@ -290,12 +290,15 @@ export async function saveCheckin(fd: FormData): Promise<void> {
 
   const typed = str(fd, "observations", 3000);
   const observations = upToDate ? typed : typed || existing?.observations || "";
+  // With nowhere to keep a file, one that arrives anyway counts for nothing.
+  // It must not turn an otherwise empty form into an entry that holds nothing.
+  const canStore = !!process.env.BLOB_READ_WRITE_TOKEN;
   const photo = fd.get("photo");
-  const hasPhoto = photo instanceof File && photo.size > 0;
+  const hasPhoto = canStore && photo instanceof File && photo.size > 0;
   // The photo of the paper runoff sheet. "Take it off this day" on the form
   // removes the one on file; a new photo wins over that tick.
   const sheet = fd.get("sheet");
-  const hasSheet = sheet instanceof File && sheet.size > 0;
+  const hasSheet = canStore && sheet instanceof File && sheet.size > 0;
   const dropSheet = str(fd, "sheetRemove", 4) === "yes" && !hasSheet;
   const keepsSheet = !!existing?.sheetUrl && !dropSheet;
   if (!existing && Object.keys(values).length === 0 && submitted.length === 0 && !typed && !hasPhoto && !hasSheet) redirect(`${back}&err=empty`);
@@ -307,8 +310,8 @@ export async function saveCheckin(fd: FormData): Promise<void> {
 
   // Everything was cleared: the day has no entry any more.
   if (existing && Object.keys(readings).length === 0 && zones.length === 0 && !observations && !hasPhoto && !hasSheet && !keepsSheet && !existing.photoUrl && !existing.videoUrl && agg.runoffEc === undefined && agg.runoffMl === undefined) {
-    if (existing.sheetUrl) await dropStored(existing.sheetUrl);
     await store.deleteCheckin(existing.id);
+    if (existing.sheetUrl) await dropStored(existing.sheetUrl);
     revalidatePath(base, "layout");
     redirect(`${base}/rooms/${room.id}${q({ saved: "cleared" })}#tasks`);
   }
@@ -351,7 +354,7 @@ export async function saveCheckin(fd: FormData): Promise<void> {
   // The canopy photo and the photo of the paper runoff sheet ride to Vercel
   // Blob when the hosting has a store. With no token the entry saves without
   // them and the form says so beforehand.
-  if (process.env.BLOB_READ_WRITE_TOKEN) {
+  if (canStore) {
     // Only an image, served as the image type WE name, at a URL nobody can
     // guess from the ids: a public blob host must never serve an uploaded
     // file with a content type the browser supplied.
@@ -367,9 +370,14 @@ export async function saveCheckin(fd: FormData): Promise<void> {
     if (hasPhoto) checkin.photoUrl = await send(photo, `${day}-${checkin.id}`);
     if (hasSheet) checkin.sheetUrl = await send(sheet, `${day}-sheet-${checkin.id}`);
   }
-  if (dropSheet && existing?.sheetUrl) await dropStored(existing.sheetUrl);
 
   await store.saveCheckin(checkin);
+  // Files this save took off the entry leave storage once the entry is right:
+  // a sheet that was ticked off, and a photo or a sheet that a new one
+  // replaced. Without this every retake was kept, and paid for, for good.
+  for (const old of [existing?.photoUrl, existing?.sheetUrl]) {
+    if (old && old !== checkin.photoUrl && old !== checkin.sheetUrl) await dropStored(old);
+  }
   revalidatePath(base, "layout");
   redirect(`${base}/rooms/${room.id}${q({ saved: "checkin" })}#tasks`);
 }
@@ -671,7 +679,10 @@ export async function saveEvent(fd: FormData): Promise<void> {
   };
   await store.saveEvent(e);
   revalidatePath(base, "layout");
-  redirect(back);
+  // Saved from the calendar: land on the week the item is in. An item dated
+  // outside the week on screen used to save and then seem to vanish.
+  const onCalendar = path === `${base}/calendar` || path.startsWith(`${base}/calendar?`);
+  redirect(onCalendar ? `${base}/calendar?week=${weekStart(date)}${hash ? `#${hash}` : ""}` : back);
 }
 
 export async function toggleEvent(fd: FormData): Promise<void> {

@@ -7,7 +7,7 @@ import EntryLog from "@/components/EntryLog";
 import MediaList, { hasMedia } from "@/components/MediaList";
 import { requireFacility } from "@/lib/load";
 import { store } from "@/lib/store";
-import { addDays, diffDays, flowerDay, fmtDay } from "@/lib/dates";
+import { diffDays, flowerDay, fmtDay } from "@/lib/dates";
 import { ecSeries, rhSeries, runoffSeries, runReadings, tempSeries } from "@/lib/series";
 
 export const metadata: Metadata = { title: "Run" };
@@ -37,10 +37,9 @@ export default async function RunPage({ params }: { params: Promise<{ slug: stri
   const base = `/f/${facility.slug}`;
   const roomHref = `${base}/rooms/${room.id}`;
   const on = cycle.status === "active";
-  // A fortnight past the harvest date: an entry made the morning after the
-  // room was cut still carries this run's id and belongs here.
-  const until = on ? today : addDays(cycle.harvestedOn ?? today, 14);
-  const inRange = await store.checkinsForRoomBetween(room.id, cycle.flipDate, until);
+  // By the run's id first: an entry made after the harvest date that was
+  // written down still carries this run's id and belongs here, however late.
+  const inRange = await store.checkinsForRun(room.id, cycle.id, cycle.flipDate, on ? today : (cycle.harvestedOn ?? today));
   const rs = runReadings(inRange, cycle);
   const entries = rs.map((r) => r.c).sort((a, b) => b.day.localeCompare(a.day) || b.at - a.at);
   const ec = ecSeries(rs, room);

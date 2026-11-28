@@ -178,6 +178,48 @@ doors that must stay shut, and four screens at phone width as the grower.
 Unit tests 49. **Not checked:** any of it on the live site signed in, and
 none of it from a real phone.
 
+### A second pass the same day
+
+Kevin asked for the round to be double checked. A line-by-line read of the
+commit found these, all fixed:
+
+- **Calendar, "Past due".** It listed every open item dated before the week
+  on screen, so looking a week ahead called tomorrow's work late. It now means
+  before today. A past flip or harvest is no longer drawn in red in the week's
+  list either, the same rule the past-due list already had.
+- **Calendar, saving.** An item saved with a date outside the week on screen
+  saved and then seemed to vanish. Saving from the calendar now lands on the
+  week the item is in.
+- **Calendar, archived rooms.** A run left active in an archived room no
+  longer draws its "day 28" line.
+- **Run history.** The run's page read entries from the flip to 14 days past
+  the harvest date. A harvest written down late and dated further back lost
+  the entries in between. It reads by the run's id now (`checkinsForRun`),
+  and by date only for entries from before entries carried a run id.
+- **Two photos, one request.** Each photo was held to 4 MB, but the canopy
+  photo and the sheet photo ride in the same request, and the hosting refuses
+  the whole request, typed readings included, over about 4.5 MB. Only two
+  photos the phone could not make smaller would reach that. The form now
+  holds the second one back with a sentence and says to save twice.
+- **Retakes were kept for good.** A second canopy photo or sheet photo on a
+  day replaced the address on the entry and left the old file in storage. The
+  old file is removed now, after the entry is saved.
+- **A see-through PNG came out black** when it was made smaller. It is drawn
+  on white first.
+- With no photo store attached, a hand-made request carrying only a file
+  made an entry that held nothing. It is refused as empty now.
+
+The first version of the two-photo check had a fault of its own, caught by
+the walk: with both photos picked back to back, the first to finish measured
+the other at its camera size and threw itself out. The last of the two to
+finish judges the pair.
+
+Checked: 56 in the scripted browser (the 51, plus the week a save lands on,
+looking ahead, a sheet retake, a canopy retake, the two-photo limit, and a
+harvest dated 18 days back), 19 on the consultant sign-in, 49 unit tests.
+**Still not checked:** any of it on the live site signed in, or from a real
+phone.
+
 ## The Aroya reference (2026-11-16, later the same day)
 
 Jake: Aroya's customer interface is the reference for presenting a profile

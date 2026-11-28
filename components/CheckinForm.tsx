@@ -2,7 +2,7 @@
 
 import VideoField from "./VideoField";
 import { setInputFile, shrinkImage } from "./shrinkImage";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { saveCheckin } from "@/app/f/actions";
 import { irrigation, ml, pct } from "@/lib/irrigation";
 import { CHECKIN_FIELDS, GROUPS, type FieldDef } from "@/lib/site";
@@ -73,23 +73,46 @@ export default function CheckinForm({
   // Photos are made smaller on the phone before they are sent (shrinkImage.ts
   // says why). Save waits the second or two that takes.
   const [shrinking, setShrinking] = useState(0);
+  // How many photos are being made smaller right now. A ref as well as the
+  // state above, because the check on the two together has to know, at the
+  // moment one finishes, whether the other is still on its way down.
+  const inFlight = useRef(0);
   const LIMIT = 4 * 1024 * 1024;
   const pick = async (input: HTMLInputElement, say: (s: string) => void) => {
     const file = input.files?.[0];
     say("");
     if (!file) return;
     setShrinking((n) => n + 1);
+    inFlight.current += 1;
+    let settled = false;
     try {
       const small = await shrinkImage(file);
+      // Another photo was picked in this box while this one was being made
+      // smaller. That pick has its own turn here; this one must not put the
+      // older photo back over it.
+      if (input.files?.[0] !== file) return;
       if (small !== file) setInputFile(input, small);
       // Checked here because a file over the server's limit never reaches the
       // action: the request is refused whole and the typed entry with it.
       const now = input.files?.[0];
+      inFlight.current -= 1;
+      settled = true;
+      // The canopy photo and the sheet photo ride in the same request, so the
+      // limit is on the two together, not on each. While the other one is
+      // still being made smaller its size is the camera's, not the size it
+      // will be sent at, so the last of the two to finish is the one that
+      // judges the pair.
+      const other = input.form?.elements.namedItem(input.name === "sheet" ? "photo" : "sheet");
+      const otherSize = inFlight.current === 0 && other instanceof HTMLInputElement ? (other.files?.[0]?.size ?? 0) : 0;
       if (now && now.size > LIMIT) {
         input.value = "";
         say(`That photo is ${(now.size / 1048576).toFixed(1)} MB. The limit is 4 MB, so it was not attached. Lower the camera's resolution or send it another way.`);
+      } else if (now && otherSize && now.size + otherSize > LIMIT) {
+        input.value = "";
+        say(`With the other photo on this entry that comes to ${((now.size + otherSize) / 1048576).toFixed(1)} MB, and the two together must stay under 4 MB. This one was not attached. Save the entry, then add this photo and save again.`);
       }
     } finally {
+      if (!settled) inFlight.current -= 1;
       setShrinking((n) => n - 1);
     }
   };

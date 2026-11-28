@@ -63,9 +63,12 @@ export default async function Calendar({ params, searchParams }: { params: Promi
   const inWeek = sp.edit ? events.find((e) => e.id === sp.edit) : undefined;
   const fetched = sp.edit && !inWeek ? await store.event(sp.edit) : null;
   const editing = inWeek ?? (fetched && fetched.facilityId === facility.id ? fetched : undefined);
-  const active = cycles.filter((c) => c.status === "active");
-  // A flip or a harvest that is past is history, never an overdue task.
-  const late = overdue.filter((e) => e.kind !== "flip" && e.kind !== "harvest");
+  // A run in a room that has since been archived draws no "day 28" lines.
+  const active = cycles.filter((c) => c.status === "active" && rooms.some((r) => r.id === c.roomId && !r.archivedAt));
+  // A flip or a harvest that is past is history, never an overdue task. And
+  // "past due" means before today, not before the week on screen: looking a
+  // week ahead must not list tomorrow's work as late.
+  const late = overdue.filter((e) => e.date < today && e.kind !== "flip" && e.kind !== "harvest");
 
   return (
     <Shell facility={facility} viewer={viewer} backend={store.backend} current="/calendar">
@@ -250,7 +253,7 @@ export default async function Calendar({ params, searchParams }: { params: Promi
 }
 
 function EventRow({ e, slug, room, today, back }: { e: CalEvent; slug: string; room: string; today: string; back: string }) {
-  const late = !e.doneAt && diffDays(e.date, today) > 0;
+  const late = !e.doneAt && e.kind !== "flip" && e.kind !== "harvest" && diffDays(e.date, today) > 0;
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
       <form action={toggleEvent} className="flex items-center">

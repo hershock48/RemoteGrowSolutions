@@ -30,6 +30,10 @@ export async function shrinkImage(file: File, maxEdge = 2200, quality = 0.82): P
       bmp.close();
       return file;
     }
+    // JPEG has no see-through. Without a white ground a screenshot or a scan
+    // saved as PNG with a clear background came out black.
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, canvas.width, canvas.height);
     g.drawImage(bmp, 0, 0, canvas.width, canvas.height);
     bmp.close();
     const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", quality));
