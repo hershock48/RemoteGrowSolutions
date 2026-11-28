@@ -12,10 +12,13 @@ import { SITE } from "@/lib/site";
  * is signed in, and the storage state. None of the marketing header, all of
  * its tokens. Nothing in it prints.
  *
- * THE TABS ARE PLACES, NEVER TIMEFRAMES. There was a calendar tab and a
- * check-in tab; Jake asked for both to go (2026-11-16): what is due lives
- * under the room it belongs to, and a grower is told about it by one quiet
- * line at the bottom of the screen, not by a tab to go and look at.
+ * THE TABS. There was a calendar tab and a check-in tab; Jake asked for both
+ * to go (2026-11-16): what is due lives under the room it belongs to, and a
+ * grower is told about it by one quiet line at the bottom of the screen. The
+ * check-in tab is still gone. The calendar tab came back on 2026-11-28, at
+ * Kevin's instruction after Jake's planning notes of 2026-11-27 asked for a
+ * facility-wide calendar; app/f/[slug]/calendar/page.tsx has the whole story.
+ * Dated work still sits under its room as well.
  *
  * Storage state is said two ways. A deployment with NO durable store gets a
  * band on every consultant screen, because that is a real fault. The
@@ -34,6 +37,7 @@ import { SITE } from "@/lib/site";
 const TABS: { href: string; label: string }[] = [
   { href: "", label: "Home" },
   { href: "/rooms", label: "Rooms" },
+  { href: "/calendar", label: "Calendar" },
   { href: "/guide", label: "Guide" },
   { href: "/reports", label: "Reports" },
   { href: "/notes", label: "Call notes" },

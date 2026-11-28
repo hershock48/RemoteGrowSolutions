@@ -18,7 +18,7 @@ const fmt = (v: number | undefined, unit = "", d?: number) => (v === undefined ?
 
 type Group = { name: string; items: [string, string][] };
 
-export default function EntryLog({ checkins, timezone, limit = 40, editBase }: { checkins: Checkin[]; timezone: string; limit?: number; editBase?: string }) {
+export default function EntryLog({ checkins, timezone, limit = 40, editBase, moreHref }: { checkins: Checkin[]; timezone: string; limit?: number; editBase?: string; moreHref?: string }) {
   if (!checkins.length) return <p className="card px-5 py-4 text-sm text-muted">No entries yet.</p>;
   const shown = checkins.slice(0, limit);
   return (
@@ -107,12 +107,17 @@ export default function EntryLog({ checkins, timezone, limit = 40, editBase }: {
                 ))}
               </ul>
             )}
-            {(c.observations || c.photoUrl) && (
+            {(c.observations || c.photoUrl || c.sheetUrl) && (
               <p className="mt-3 text-[15px] leading-relaxed text-bone/90">
                 {c.observations}
                 {c.photoUrl && (
                   <a href={c.photoUrl} target="_blank" rel="noopener" className="ml-2 text-flare hover:underline">
                     Canopy photo
+                  </a>
+                )}
+                {c.sheetUrl && (
+                  <a href={c.sheetUrl} target="_blank" rel="noopener" className="ml-2 text-flare hover:underline">
+                    Runoff sheet photo
                   </a>
                 )}
               </p>
@@ -129,7 +134,19 @@ export default function EntryLog({ checkins, timezone, limit = 40, editBase }: {
           </article>
         );
       })}
-      {checkins.length > limit && <p className="text-xs text-muted">Showing the latest {limit} of {checkins.length} entries.</p>}
+      {checkins.length > limit && (
+        <p className="text-xs text-muted">
+          Showing the latest {limit} of {checkins.length} entries.
+          {moreHref && (
+            <>
+              {" "}
+              <Link href={moreHref} className="font-semibold text-flare hover:underline">
+                See every entry of this run
+              </Link>
+            </>
+          )}
+        </p>
+      )}
     </div>
   );
 }

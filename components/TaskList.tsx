@@ -66,7 +66,7 @@ export function TodayList({
             <span className={`min-w-0 flex-1 ${s.done ? "text-muted" : "text-bone"}`}>
               {s.task.title}
               {!interactive && <span className="sr-only">{s.done ? ", done" : ", not done"}</span>}
-              {s.hint && !s.done && <span className="ml-2 text-xs text-warn">{s.hint}</span>}
+              {s.hint && <span className={`ml-2 text-xs ${s.done ? "text-muted" : "text-warn"}`}>{s.hint}</span>}
               {s.task.cadence === "weekly" && <span className="ml-2 text-xs text-muted">this week</span>}
             </span>
             {interactive && auto && !s.done && s.task.auto !== "assigned" && (

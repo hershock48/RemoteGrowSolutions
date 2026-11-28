@@ -292,7 +292,13 @@ export async function saveCheckin(fd: FormData): Promise<void> {
   const observations = upToDate ? typed : typed || existing?.observations || "";
   const photo = fd.get("photo");
   const hasPhoto = photo instanceof File && photo.size > 0;
-  if (!existing && Object.keys(values).length === 0 && submitted.length === 0 && !typed && !hasPhoto) redirect(`${back}&err=empty`);
+  // The photo of the paper runoff sheet. "Take it off this day" on the form
+  // removes the one on file; a new photo wins over that tick.
+  const sheet = fd.get("sheet");
+  const hasSheet = sheet instanceof File && sheet.size > 0;
+  const dropSheet = str(fd, "sheetRemove", 4) === "yes" && !hasSheet;
+  const keepsSheet = !!existing?.sheetUrl && !dropSheet;
+  if (!existing && Object.keys(values).length === 0 && submitted.length === 0 && !typed && !hasPhoto && !hasSheet) redirect(`${back}&err=empty`);
 
   // An entry that predates runoff by zone carries single runoff figures and no
   // zone reads. The zone boxes are empty for it, and that must not erase them.
@@ -300,7 +306,8 @@ export async function saveCheckin(fd: FormData): Promise<void> {
   const agg = zones.length ? runoffFromZones(zones) : legacyRunoff;
 
   // Everything was cleared: the day has no entry any more.
-  if (existing && Object.keys(readings).length === 0 && zones.length === 0 && !observations && !hasPhoto && !existing.photoUrl && !existing.videoUrl && agg.runoffEc === undefined && agg.runoffMl === undefined) {
+  if (existing && Object.keys(readings).length === 0 && zones.length === 0 && !observations && !hasPhoto && !hasSheet && !keepsSheet && !existing.photoUrl && !existing.videoUrl && agg.runoffEc === undefined && agg.runoffMl === undefined) {
+    if (existing.sheetUrl) await dropStored(existing.sheetUrl);
     await store.deleteCheckin(existing.id);
     revalidatePath(base, "layout");
     redirect(`${base}/rooms/${room.id}${q({ saved: "cleared" })}#tasks`);
@@ -337,26 +344,30 @@ export async function saveCheckin(fd: FormData): Promise<void> {
     photoUrl: existing?.photoUrl,
     // The video is attached on its own, by attachVideo, and a save of the boxes never drops it.
     videoUrl: existing?.videoUrl,
+    sheetUrl: keepsSheet ? existing?.sheetUrl : undefined,
     submittedBy: viewer,
   };
 
-  // The canopy photo rides to Vercel Blob when the hosting has a store. With
-  // no token the entry saves without it and the form says so beforehand.
-  if (hasPhoto && process.env.BLOB_READ_WRITE_TOKEN) {
+  // The canopy photo and the photo of the paper runoff sheet ride to Vercel
+  // Blob when the hosting has a store. With no token the entry saves without
+  // them and the form says so beforehand.
+  if (process.env.BLOB_READ_WRITE_TOKEN) {
     // Only an image, served as the image type WE name, at a URL nobody can
     // guess from the ids: a public blob host must never serve an uploaded
     // file with a content type the browser supplied.
     const IMAGE_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic" };
-    const ext = IMAGE_TYPES[photo.type];
-    if (!ext || photo.size > 4 * 1024 * 1024) redirect(`${back}&err=photo`);
+    const fits = (f: File) => !!IMAGE_TYPES[f.type] && f.size <= 4 * 1024 * 1024;
+    // Both are judged before either is sent, so a refused sheet never leaves a
+    // canopy photo stored against an entry that was not saved.
+    if (hasPhoto && !fits(photo)) redirect(`${back}&err=photo`);
+    if (hasSheet && !fits(sheet)) redirect(`${back}&err=sheet`);
     const { put } = await import("@vercel/blob");
-    const blob = await put(`${facility.slug}/${room.id}/${day}-${checkin.id}.${ext}`, photo, {
-      access: "public",
-      contentType: photo.type,
-      addRandomSuffix: true,
-    });
-    checkin.photoUrl = blob.url;
+    const send = async (f: File, name: string) =>
+      (await put(`${facility.slug}/${room.id}/${name}.${IMAGE_TYPES[f.type]}`, f, { access: "public", contentType: f.type, addRandomSuffix: true })).url;
+    if (hasPhoto) checkin.photoUrl = await send(photo, `${day}-${checkin.id}`);
+    if (hasSheet) checkin.sheetUrl = await send(sheet, `${day}-sheet-${checkin.id}`);
   }
+  if (dropSheet && existing?.sheetUrl) await dropStored(existing.sheetUrl);
 
   await store.saveCheckin(checkin);
   revalidatePath(base, "layout");
@@ -370,7 +381,18 @@ type VideoInput = { slug: string; roomId: string; day: string; url?: string };
 
 /** The readings an entry can hold. An entry with none of these, no words and no files is no entry. */
 const HELD = ["tempF", "rh", "ppfd", "co2", "feedEc", "feedPh", "shotMin", "shotsPerDay", "substrateWc", "substrateEc", "dryback", "runoffEc", "runoffPh", "runoffMl"] as const;
-const bare = (c: Checkin) => HELD.every((k) => c[k] === undefined) && !c.zones?.length && !c.observations && !c.photoUrl && !c.videoUrl;
+const bare = (c: Checkin) => HELD.every((k) => c[k] === undefined) && !c.zones?.length && !c.observations && !c.photoUrl && !c.videoUrl && !c.sheetUrl;
+
+/** Take a stored file away. If storage does not answer, the entry is still right and the file is an orphan that costs pennies. */
+async function dropStored(url: string): Promise<void> {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) return;
+  try {
+    const { del } = await import("@vercel/blob");
+    await del(url, { abortSignal: AbortSignal.timeout(8000) });
+  } catch {
+    /* see above */
+  }
+}
 
 async function videoGate(input: VideoInput): Promise<{ error: string } | { facility: Facility; viewer: Viewer; room: Room; day: string }> {
   const { facility, viewer, today } = await gate(String(input?.slug ?? "").slice(0, 40));
@@ -608,9 +630,10 @@ export async function deleteSeries(fd: FormData): Promise<void> {
 
 /**
  * One-off dated work: a defoliation, a transplant, an action item from a
- * call. These used to live on their own calendar tab; they now sit under the
- * room they belong to (Jake, 2026-11-16: the timeframe and the room are not
- * to be separated at the tab level), so every form says where to go back to.
+ * call. These sit under the room they belong to (Jake, 2026-11-16: the
+ * timeframe and the room are not to be separated at the tab level) and, since
+ * 2026-11-28, on the facility calendar as well, which reads the same events.
+ * So every form says where to go back to.
  */
 export async function saveEvent(fd: FormData): Promise<void> {
   const { facility, viewer } = await gate(str(fd, "slug", 40));

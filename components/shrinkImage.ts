@@ -1,0 +1,53 @@
+/**
+ * Make a phone photo small enough to send, in the browser, before it leaves
+ * the phone.
+ *
+ * The entry form posts to a server action, and the hosting refuses any request
+ * over about 4.5 MB whole: the typed readings are lost with the photo. One
+ * camera photo is often 3 to 6 MB, and the form now takes two (the canopy and
+ * the paper runoff sheet), so both are redrawn here at a size that is still
+ * readable and re-saved as JPEG. 2,200 pixels on the long edge keeps
+ * handwriting in a worksheet box legible; a canopy does not need more.
+ *
+ * It never makes things worse: anything it cannot read (an old browser, a
+ * format the browser cannot decode) comes back untouched, and so does a file
+ * that would not get smaller. The server still checks type and size.
+ */
+export async function shrinkImage(file: File, maxEdge = 2200, quality = 0.82): Promise<File> {
+  if (!file.type.startsWith("image/") || typeof createImageBitmap !== "function") return file;
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, maxEdge / Math.max(bmp.width, bmp.height));
+    if (scale === 1 && file.type === "image/jpeg" && file.size <= 1_500_000) {
+      bmp.close();
+      return file;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bmp.width * scale));
+    canvas.height = Math.max(1, Math.round(bmp.height * scale));
+    const g = canvas.getContext("2d");
+    if (!g) {
+      bmp.close();
+      return file;
+    }
+    g.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close();
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", quality));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], `${file.name.replace(/\.[^.]+$/, "") || "photo"}.jpg`, { type: "image/jpeg", lastModified: file.lastModified });
+  } catch {
+    return file;
+  }
+}
+
+/** Put a file back on a file input. False when the browser will not allow it, and the original stays. */
+export function setInputFile(input: HTMLInputElement, file: File): boolean {
+  try {
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    input.files = dt.files;
+    return input.files?.[0] === file || input.files?.[0]?.size === file.size;
+  } catch {
+    return false;
+  }
+}

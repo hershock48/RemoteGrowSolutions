@@ -1,6 +1,7 @@
 "use client";
 
 import VideoField from "./VideoField";
+import { setInputFile, shrinkImage } from "./shrinkImage";
 import { useState } from "react";
 import { saveCheckin } from "@/app/f/actions";
 import { irrigation, ml, pct } from "@/lib/irrigation";
@@ -68,6 +69,30 @@ export default function CheckinForm({
   const t = room.targets;
   const hasSchedule = scheduleMl > 0;
   const [photoNote, setPhotoNote] = useState("");
+  const [sheetNote, setSheetNote] = useState("");
+  // Photos are made smaller on the phone before they are sent (shrinkImage.ts
+  // says why). Save waits the second or two that takes.
+  const [shrinking, setShrinking] = useState(0);
+  const LIMIT = 4 * 1024 * 1024;
+  const pick = async (input: HTMLInputElement, say: (s: string) => void) => {
+    const file = input.files?.[0];
+    say("");
+    if (!file) return;
+    setShrinking((n) => n + 1);
+    try {
+      const small = await shrinkImage(file);
+      if (small !== file) setInputFile(input, small);
+      // Checked here because a file over the server's limit never reaches the
+      // action: the request is refused whole and the typed entry with it.
+      const now = input.files?.[0];
+      if (now && now.size > LIMIT) {
+        input.value = "";
+        say(`That photo is ${(now.size / 1048576).toFixed(1)} MB. The limit is 4 MB, so it was not attached. Lower the camera's resolution or send it another way.`);
+      }
+    } finally {
+      setShrinking((n) => n - 1);
+    }
+  };
   // The video saves on its own (components/VideoField.tsx). While one is going
   // up the Save button waits, and after it lands the form knows the entry's new save time.
   const [videoBusy, setVideoBusy] = useState(false);
@@ -153,7 +178,8 @@ export default function CheckinForm({
       {err === "runoff" && <p className="error">One of the runoff reads is not a number.</p>}
       {err === "empty" && <p className="error">Enter at least one reading, a runoff read or an observation.</p>}
       {err === "photo" && <p className="error">That photo is over 4 MB or is not a JPEG, PNG, WebP or HEIC. Take a smaller one or skip it.</p>}
-      {err && !["photo", "empty", "date", "runoff", "room"].includes(err) && <p className="error">One of the readings is not a number. Check the {err} box.</p>}
+      {err === "sheet" && <p className="error">That sheet photo is over 4 MB or is not a JPEG, PNG, WebP or HEIC. Nothing was saved. Take it again or type the reads.</p>}
+      {err && !["photo", "sheet", "empty", "date", "runoff", "room"].includes(err) && <p className="error">One of the readings is not a number. Check the {err} box.</p>}
 
       <fieldset className="card p-5">
         <legend className="eyebrow px-1">{GROUPS.environment}</legend>
@@ -226,6 +252,44 @@ export default function CheckinForm({
             sub={`Target ${t.runoffPct[0]} to ${t.runoffPct[1]}%, from the plant reads`}
           />
         </dl>
+        <div className="mt-4 rounded-lg border border-line p-3">
+          <label className="label" htmlFor="sheet">
+            Or a photo of the paper runoff sheet
+          </label>
+          {photos ? (
+            <>
+              <input
+                id="sheet"
+                name="sheet"
+                type="file"
+                accept="image/*"
+                capture="environment"
+                aria-describedby="sheet-hint sheet-note"
+                onChange={(e) => void pick(e.currentTarget, setSheetNote)}
+                className="block w-full text-sm text-muted file:mr-3 file:rounded-full file:border file:border-edge file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-bone"
+              />
+              <span id="sheet-hint" className="hint">
+                Fill the frame with the sheet, in good light. The photo counts as the day&apos;s runoff on the checklist. The charts and the out-of-range flags only read typed numbers, so type them as well when you can.
+              </span>
+              <span id="sheet-note" role="status" className={sheetNote ? "error" : "sr-only"}>
+                {sheetNote}
+              </span>
+              {existing?.sheetUrl && (
+                <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+                  <a href={existing.sheetUrl} target="_blank" rel="noopener" className="font-semibold text-flare hover:underline">
+                    Open the sheet photo on this day
+                  </a>
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" name="sheetRemove" value="yes" className="h-4 w-4" /> Take it off this day
+                  </label>
+                  <span>A new photo replaces it.</span>
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-muted">Photo uploads are not switched on for this site yet. Type the reads above.</p>
+          )}
+        </div>
       </fieldset>
 
       <fieldset className="card p-5">
@@ -252,17 +316,9 @@ export default function CheckinForm({
                 accept="image/*"
                 capture="environment"
                 aria-describedby="photo-note"
-                onChange={(e) => {
-                  // Checked here because a file over the server's limit never reaches
-                  // the action: the request is refused whole and the typed entry with it.
-                  const file = e.currentTarget.files?.[0];
-                  if (file && file.size > 4 * 1024 * 1024) {
-                    e.currentTarget.value = "";
-                    setPhotoNote(`That photo is ${(file.size / 1048576).toFixed(1)} MB. The limit is 4 MB, so it was not attached. Lower the camera's resolution or send it another way.`);
-                  } else setPhotoNote("");
-                }}
+                onChange={(e) => void pick(e.currentTarget, setPhotoNote)}
                 className="block w-full text-sm text-muted file:mr-3 file:rounded-full file:border file:border-edge file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-bone" />
-              <span className="hint">Same spot, same framing every time. Up to 4 MB. {existing?.photoUrl ? "A photo is already on this day; a new one replaces it." : ""}</span>
+              <span className="hint">Same spot, same framing every time. It is made smaller on the phone before it is sent. {existing?.photoUrl ? "A photo is already on this day; a new one replaces it." : ""}</span>
               <span id="photo-note" role="status" className={photoNote ? "error" : "sr-only"}>
                 {photoNote}
               </span>
@@ -274,8 +330,8 @@ export default function CheckinForm({
         <VideoField slug={slug} roomId={room.id} day={day} enabled={photos} initialUrl={existing?.videoUrl} onBusy={setVideoBusy} onSaved={setSeen} />
       </fieldset>
 
-      <button type="submit" className="btn-primary w-full sm:w-auto" disabled={videoBusy}>
-        {videoBusy ? "Waiting for the video" : `Save ${dayOfFlower ? `day ${dayOfFlower}` : "entry"}`}
+      <button type="submit" className="btn-primary w-full sm:w-auto" disabled={videoBusy || shrinking > 0}>
+        {videoBusy ? "Waiting for the video" : shrinking > 0 ? "Preparing the photo" : `Save ${dayOfFlower ? `day ${dayOfFlower}` : "entry"}`}
       </button>
     </form>
   );

@@ -57,7 +57,7 @@ His email, point by point, and where each landed.
 | A guide page with a video for runoff reads | `/guide`, written steps live, video frame empty until he records it. |
 | A place to enter runoff EC, pH and volume for each feed zone of every room | The entry form, by zone. |
 | The customer sees room profiles too | Same room page for both. |
-| No "this week" tab; prompts under each room, small alerts at the top or bottom | The calendar and check-in tabs are gone. Dated items sit under their room. The grower's bottom line is the alert. |
+| No "this week" tab; prompts under each room, small alerts at the top or bottom | The calendar and check-in tabs are gone. Dated items sit under their room. The grower's bottom line is the alert. **The calendar tab came back on 2026-11-28; see "The round of 2026-11-28".** |
 | Mobile friendly | Checked at 320, 375, 768 and 1440. |
 | Host calls in the app with notes generated automatically? | A question, answered in the hand-off note and under "What is not built". Not built. |
 
@@ -126,6 +126,57 @@ Still open from this round:
   Kevin: Jake confirmed the prices and has not asked for other names.
 - **What the level should drive in the app.** Today it is a label. It could
   set how often the consultant index asks for a review.
+
+## The round of 2026-11-28: four things his notes asked for
+
+On 2026-11-27 Jake wrote out how he pictures the consultant side, and had a
+planning session over two screen recordings of the app. Checked line by line
+against the running app, four things in those notes were missing. Kevin said
+to build all four.
+
+| He wrote | Built |
+| --- | --- |
+| "A tab for uploaded cultivation videos. Have older cultivation videos as you scroll down that you can click and view in order, newest first." | A Videos section on the room page (`components/MediaList.tsx`): the run's canopy videos and photos, newest first, six shown and a link to the rest. A video used to be reachable only inside its day's entry. |
+| "Gets logged at end of run and stored in history." | A page per run, `/f/[slug]/rooms/[id]/runs/[run]`: dates, yield, charts, every video and photo, every runoff sheet and every entry. Past runs on the room page link to it; so does "Everything from this run". A finished run used to be one line, and its entries could not be opened. |
+| "A tab for runoff ... Enter as a picture from printable sheet." | The entry form takes a photo of the paper runoff sheet (`Checkin.sheetUrl`). It ticks the runoff line for the day and is linked from the entry, the runoff card and the run's page. |
+| A facility-wide calendar both sides read (the planning session's "living calendar") | `/f/[slug]/calendar`, a week at a time, with a tab. |
+
+**The calendar reverses a decision, on purpose.** It shipped on 2026-11-04 and
+was removed on 2026-11-16 because he said not to "separate timeframe and
+room/profile at the tab level". Dated work still sits under its room; the
+calendar is a second view of the same events, and nothing is stored twice. If
+he wants one of the two gone again, the page and its tab are the whole of it.
+
+**What a sheet photo is and is not.** It counts as the day's runoff on the
+checklist, and the tick says "from the sheet photo". It carries no numbers:
+the runoff charts, the runoff gauge and the out-of-range flags only read typed
+reads, and the form says so. Nobody can tell from the app which zones are on
+the photo. Turning the photo into numbers would need a model reading
+handwriting, which is the API key this project does not use.
+
+**Photos are made smaller on the phone first** (`components/shrinkImage.ts`).
+The form now carries two photos, and the hosting refuses a request over about
+4.5 MB whole, typed readings and all. Each is redrawn at 2,200 pixels on its
+long edge and saved as JPEG before it is sent. A 5.8 MB test photo went up as
+0.72 MB. The canopy photo gets the same treatment, so its old "over 4 MB,
+lower the camera's resolution" refusal should now be rare.
+
+**A fault this round found in the sign-in fix of 2026-11-27.** A deployment
+with no database address signed the consultant cookie with a key made at
+start-up, and a page and a route handler each made their own. The consultant
+was signed in on every page and signed out at `/api/video`, so a video would
+not upload. The key is one per process now. The live site has a database
+address and never used that key.
+
+**Checked** on a local production build against the storage stand-in, in a
+scripted browser: 51 checks covering the calendar (add, change, tick here and
+see it under the room, past due, remove), the sheet photo (shrunk, stored,
+ticks the line, refused when it is not a picture, taken off again), the videos
+list (seven days, six shown, newest first, nothing downloading until played),
+a run's page while it is on, after it is closed and beside a new run, two
+doors that must stay shut, and four screens at phone width as the grower.
+Unit tests 49. **Not checked:** any of it on the live site signed in, and
+none of it from a real phone.
 
 ## The Aroya reference (2026-11-16, later the same day)
 

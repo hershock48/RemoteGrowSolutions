@@ -124,6 +124,12 @@ export type Checkin = {
   photoUrl?: string;
   /** The canopy video for the day, in storage. See lib/video.ts. */
   videoUrl?: string;
+  /**
+   * A photo of the paper runoff sheet for the day, in storage. The grower's
+   * runoff handed in as the sheet itself (Jake, 2026-11-27). It ticks the
+   * runoff line; it carries no numbers, so it draws nothing on a chart.
+   */
+  sheetUrl?: string;
   /** Runoff by feed zone. The single runoff figures above are the averages of these. */
   zones?: ZoneRead[];
   submittedBy: "client" | "rgs";

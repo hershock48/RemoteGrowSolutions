@@ -89,7 +89,13 @@ export function adminPasscode(): string | null {
  * from outside; it just does not outlive the process. Development uses a
  * fixed word, since its passcode is published in this file anyway.
  */
-const PROCESS_KEY = randomBytes(32).toString("hex");
+// Kept on globalThis, like the database handle and the limiters: a page and a
+// route handler are built as separate bundles, and each would otherwise make
+// its own key. Found 2026-11-28 on a local build with no database address:
+// the consultant was signed in on every page and "signed out" at /api/video,
+// so a video would not upload. A deployment with a database never used this key.
+const keyHolder = globalThis as typeof globalThis & { __rgsProcessKey?: string };
+const PROCESS_KEY = (keyHolder.__rgsProcessKey ??= randomBytes(32).toString("hex"));
 function cookieKey(): string {
   const v = connectionVar();
   const secret = process.env.RGS_SECRET_KEY?.trim() || (v ? process.env[v] : "") || "";

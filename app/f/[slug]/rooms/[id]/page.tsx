@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import Shell from "@/components/Shell";
 import LineChart, { Legend } from "@/components/LineChart";
 import EntryLog from "@/components/EntryLog";
+import MediaList from "@/components/MediaList";
 import Gauge from "@/components/Gauge";
 import RoomVisual from "@/components/RoomVisual";
 import ScheduleView from "@/components/ScheduleView";
@@ -77,6 +78,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
   const flags = evaluateRoom({ room, cycle, checkins, events: open, today }).filter((f) => f.severity !== "info");
   const base = `/f/${facility.slug}`;
   const here = `${base}/rooms/${room.id}`;
+  const runHref = (id: string) => `${here}/runs/${id}`;
   const entryHref = `${base}/checkin?room=${room.id}`;
   const day = cycle ? flowerDay(cycle.flipDate, today) : null;
   const past = cycles.filter((c) => c.roomId === room.id && c.status === "harvested").sort((a, b) => (b.harvestedOn ?? "").localeCompare(a.harvestedOn ?? ""));
@@ -84,6 +86,9 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
   // room between runs still shows what happened.
   const charted = cycle ?? past[0] ?? null;
   const rs = charted ? runReadings(checkins, charted) : [];
+  // The same run, newest first, for the videos, the sheet photos and "all entries".
+  const runEntries = rs.map((r) => r.c).sort((a, b) => b.day.localeCompare(a.day) || b.at - a.at);
+  const sheets = runEntries.filter((c) => c.sheetUrl);
   const t = room.targets;
   const latest = checkins[0];
   const ec = ecSeries(rs, room);
@@ -178,6 +183,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           ["#tasks", "Tasks"],
           ["#irrigation", "Irrigation"],
           ["#environment", "Environment"],
+          ["#videos", "Videos"],
           ["#entries", "Entries"],
           ["#run", "Run"],
         ].map(([href, label]) => (
@@ -460,6 +466,28 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
               </Link>
             </p>
           )}
+          {sheets.length > 0 && (
+            <p className="mt-3 border-t border-line pt-3 text-sm text-muted">
+              <span className="font-semibold text-bone">Photos of the paper sheet, newest first:</span>{" "}
+              {sheets.slice(0, 10).map((c, i) => (
+                <span key={c.id}>
+                  {i > 0 ? " · " : ""}
+                  <a href={c.sheetUrl} target="_blank" rel="noopener" className="text-flare hover:underline">
+                    {c.dayOfFlower !== undefined ? `day ${c.dayOfFlower}, ` : ""}
+                    {fmtDay(c.day)}
+                  </a>
+                </span>
+              ))}
+              {sheets.length > 10 && charted && (
+                <>
+                  {" · "}
+                  <Link href={`${runHref(charted.id)}#sheets`} className="font-semibold text-flare hover:underline">
+                    all {sheets.length}
+                  </Link>
+                </>
+              )}
+            </p>
+          )}
         </div>
 
         {substrate.map((s) => (
@@ -533,14 +561,40 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         </form>
       </section>
 
+      {/* ── Videos ── */}
+      <section id="videos" className="mt-12 scroll-mt-28">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-2xl text-bone">Canopy videos and photos</h2>
+          <span className="text-xs text-muted">{charted ? (charted.status === "harvested" ? "Last run, newest first." : "This run, newest first.") : ""}</span>
+        </div>
+        <div className="mt-3">
+          <MediaList
+            entries={runEntries}
+            limit={6}
+            moreHref={charted ? `${runHref(charted.id)}#videos` : undefined}
+            emptyText={charted ? "No canopy video or photo in this run yet. One is attached on the day's entry, under Observations." : "Videos and photos are kept by run, and this room has no run yet."}
+          />
+        </div>
+      </section>
+
       {/* ── Entries ── */}
       <section id="entries" className="mt-12 scroll-mt-28">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-2xl text-bone">Entries by date</h2>
-          <span className="text-xs text-muted">Newest first.</span>
+          <span className="text-xs text-muted">
+            Newest first.
+            {charted && (
+              <>
+                {" "}
+                <Link href={`${runHref(charted.id)}#entries`} className="font-semibold text-flare hover:underline">
+                  Every entry of {charted.status === "harvested" ? "the last run" : "this run"}
+                </Link>
+              </>
+            )}
+          </span>
         </div>
         <div className="mt-3">
-          <EntryLog checkins={checkins} timezone={facility.timezone} editBase={entryHref} />
+          <EntryLog checkins={checkins} timezone={facility.timezone} editBase={entryHref} moreHref={charted ? `${runHref(charted.id)}#entries` : undefined} />
         </div>
       </section>
 
@@ -555,6 +609,11 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
               </p>
               <p className="mt-1 text-sm text-muted">
                 {cycle.genetic || "Unnamed run"}. Flipped {fmtDay(cycle.flipDate)}, planned harvest {fmtDay(cycle.plannedHarvest ?? addDays(cycle.flipDate, room.flowerDays - 1))}.
+              </p>
+              <p className="mt-2 text-sm">
+                <Link href={runHref(cycle.id)} className="font-semibold text-flare hover:underline">
+                  Everything from this run
+                </Link>
               </p>
               <details className="mt-4">
                 <summary className="cursor-pointer text-sm font-semibold text-flare">Record the harvest</summary>
@@ -624,10 +683,14 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         <div className="card p-5">
           <p className="eyebrow">Past runs</p>
           {past.length === 0 && <p className="mt-2 text-sm text-muted">None recorded yet.</p>}
+          {past.length > 0 && <p className="mt-1 text-xs text-muted">Open one for its charts, videos, runoff sheets and every entry.</p>}
           <ul className="mt-2 space-y-2 text-sm">
             {past.map((c) => (
               <li key={c.id} className="text-muted">
-                <span className="text-bone">{c.genetic || "Run"}</span>, {fmtDay(c.flipDate)} to {c.harvestedOn ? fmtDay(c.harvestedOn) : "?"}
+                <Link href={runHref(c.id)} className="font-semibold text-flare hover:underline">
+                  {c.genetic || "Run"}
+                </Link>
+                , {fmtDay(c.flipDate)} to {c.harvestedOn ? fmtDay(c.harvestedOn) : "?"}
                 {c.outcome?.dryGrams && room.canopySqft ? `, ${(c.outcome.dryGrams / room.canopySqft).toFixed(1)} g/sq ft` : c.outcome?.dryGrams ? `, ${c.outcome.dryGrams} g dry` : ""}
                 {c.outcome?.note ? `. ${c.outcome.note}` : ""}
               </li>

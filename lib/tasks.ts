@@ -137,6 +137,14 @@ export function taskStates(tasks: TaskTemplate[], ctx: TaskContext): TaskState[]
         const best = entries.map((e) => zonesDone(ctx.room, e)).sort((a, b) => b.done - a.done)[0] ?? zonesDone(ctx.room, undefined);
         auto = best.done >= best.total;
         if (!auto && best.done > 0) hint = `${best.done} of ${best.total} zones`;
+        // A photo of the paper sheet is the day's runoff handed in (Jake,
+        // 2026-11-27: "Enter as a picture from printable sheet"). It ticks the
+        // line. Nobody can tell from here which zones are on it, so the tick
+        // says what it rests on and the consultant reads the photo.
+        if (!auto && ctx.photosOn && entries.some((e) => !!e.sheetUrl)) {
+          auto = true;
+          hint = "from the sheet photo";
+        }
         break;
       }
       case "photo":

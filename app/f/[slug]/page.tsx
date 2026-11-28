@@ -289,7 +289,12 @@ export default async function Home({ params }: { params: Promise<{ slug: string 
 
       <div className="mt-12 grid gap-8 md:grid-cols-2">
         <section>
-          <h2 className="text-lg text-bone">Facility dates</h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-lg text-bone">Facility dates</h2>
+            <Link href={`${base}/calendar`} className="py-1 text-xs font-semibold text-flare hover:underline">
+              Open the calendar
+            </Link>
+          </div>
           <ul className="card mt-3 divide-y divide-line">
             {facilityWide.length === 0 && <li className="px-4 py-3 text-sm text-muted">Nothing scheduled.</li>}
             {facilityWide.map((e) => (

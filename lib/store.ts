@@ -241,6 +241,12 @@ export const store = {
     const { rows } = await d.query(`SELECT data FROM checkins WHERE room_id = $1 ORDER BY day DESC, at DESC LIMIT $2`, [roomId, limit]);
     return rows.map((r) => r.data as Checkin);
   },
+  /** Every entry for one room inside [fromDay, toDay], newest first: a whole run, not "the latest few". */
+  async checkinsForRoomBetween(roomId: string, fromDay: string, toDay: string): Promise<Checkin[]> {
+    const d = await db();
+    const { rows } = await d.query(`SELECT data FROM checkins WHERE room_id = $1 AND day >= $2 AND day <= $3 ORDER BY day DESC, at DESC`, [roomId, fromDay, toDay]);
+    return rows.map((r) => r.data as Checkin);
+  },
   /** Newest first, across the facility, inside [fromDay, toDay]. */
   async checkinsBetween(facilityId: string, fromDay: string, toDay: string): Promise<Checkin[]> {
     const d = await db();
