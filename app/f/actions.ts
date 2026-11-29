@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { doorFor, hashPasscode, isAdmin, newSalt, PASSCODE_MIN, viewerFor, type Viewer } from "@/lib/auth";
 import { addDays, isISODate, todayIn, weekStart } from "@/lib/dates";
 import { int, num, q, safePath, SLUG, slugify, str } from "@/lib/forms";
+import { liveLink } from "@/lib/livelink";
 import { irrigation } from "@/lib/irrigation";
 import { buildSchedule, parseHHMM } from "@/lib/schedule";
 import { DEFAULT_TASKS, periodFor, runoffFromZones, tickKey } from "@/lib/tasks";
@@ -548,28 +549,41 @@ export async function saveSensors(fd: FormData): Promise<void> {
   const canStore = secretsReady() && store.backend !== "pglite-memory";
   const before = facility.sensors ?? [];
   const sensors: SensorConnection[] = [];
+  // Rows, by their place in the saved list, whose address was changed to
+  // https or could not be kept, or whose key the tick took off. The page
+  // names them in its confirmation, so a tick pressed by mistake shows.
+  const upgraded: number[] = [];
+  const declined: number[] = [];
+  const keyOff: number[] = [];
   for (let i = 0; i < 4; i++) {
     const platform = str(fd, `platform_${i}`, 40);
     if (!platform) continue;
-    const liveUrl = str(fd, `liveUrl_${i}`, 300);
+    const samePlatform = before[i]?.platform === platform;
+    // Only an https link is ever rendered as a link. An http address is kept
+    // as https (it was dropped while the page said saved); anything that is
+    // not a web address leaves the row's old one in place.
+    const link = liveLink(str(fd, `liveUrl_${i}`, 300));
+    if (link.ok && link.upgraded) upgraded.push(sensors.length);
+    if (!link.ok) declined.push(sensors.length);
+    const liveUrl = link.ok ? link.url : samePlatform ? before[i].liveUrl : "";
     // The key on file stays with its row only while the row is still the same platform.
-    const kept = before[i]?.platform === platform ? before[i].key : undefined;
+    const kept = samePlatform ? before[i].key : undefined;
     const typed = str(fd, `key_${i}`, 400);
     const remove = str(fd, `keyRemove_${i}`, 4) === "yes";
     const key = typed && canStore ? { sealed: seal(typed), last4: typed.slice(-4), savedAt: Date.now() } : remove ? undefined : kept;
+    if (kept && !key) keyOff.push(sensors.length);
     sensors.push({
       platform,
       account: str(fd, `account_${i}`, 120),
       access: str(fd, `access_${i}`, 40),
-      // Only an https link is ever rendered as a link.
-      liveUrl: /^https:\/\/[^\s]+$/i.test(liveUrl) ? liveUrl : "",
+      liveUrl,
       note: str(fd, `note_${i}`, 300),
       ...(key ? { key } : {}),
     });
   }
   await store.saveFacility({ ...facility, sensors: sensors.length ? sensors : undefined, updatedAt: Date.now() });
   revalidatePath(base, "layout");
-  redirect(`${base}/profile${q({ saved: "sensors" })}#sensors`);
+  redirect(`${base}/profile${q({ saved: "sensors", https: upgraded.join(","), kept: declined.join(","), nokey: keyOff.join(",") })}#sensors`);
 }
 
 /** Ask the vendor whether the key on file works. Aroya only: it is the one vendor whose check is documented in the open. */
@@ -590,7 +604,8 @@ export async function checkSensorKey(fd: FormData): Promise<void> {
   const sensors = (now.sensors ?? []).map((s) => (s.key && s.key.sealed === row.key!.sealed ? { ...s, key: { ...s.key, check: { at: Date.now(), ...check } } } : s));
   await store.saveFacility({ ...now, sensors, updatedAt: Date.now() });
   revalidatePath(base, "layout");
-  redirect(`${base}/profile${q({ saved: "keycheck" })}#sensors`);
+  // The row, so the confirmation can give Aroya's answer itself.
+  redirect(`${base}/profile${q({ saved: "keycheck", row: String(i) })}#sensors`);
 }
 
 /** A sensor export, uploaded as a file or pasted, drawn on the room page as a graph. */
@@ -762,14 +777,22 @@ export async function saveProfile(fd: FormData): Promise<void> {
   redirect(`${base}/profile${q({ saved: "1" })}`);
 }
 
-export async function resetPasscode(fd: FormData): Promise<void> {
+/** What the passcode card hears back (components/PasscodeReset.tsx). Never the passcode: only its hash is kept. */
+export type PasscodeReply = { at: number } | { err: "passcode" } | null;
+
+/**
+ * The consultant's reset. It answers the card instead of redirecting, so the
+ * outcome shows in the card he pressed, at the foot of a long page, and the
+ * card can show the passcode its own tab sent. With scripts off Next draws
+ * the page with this reply.
+ */
+export async function resetPasscode(_prev: PasscodeReply, fd: FormData): Promise<PasscodeReply> {
   const { facility } = await gateAdmin(str(fd, "slug", 40));
-  const base = `/f/${facility.slug}`;
   const passcode = str(fd, "passcode", 200);
-  if (passcode.length < PASSCODE_MIN) redirect(`${base}/profile${q({ err: "passcode" })}`);
+  if (passcode.length < PASSCODE_MIN) return { err: "passcode" };
   const salt = newSalt();
   await store.saveFacility({ ...facility, passcodeSalt: salt, passcodeHash: hashPasscode(salt, passcode), updatedAt: Date.now() });
-  redirect(`${base}/profile${q({ saved: "passcode" })}`);
+  return { at: Date.now() };
 }
 
 /* ------------------------------ calls ------------------------------ */
