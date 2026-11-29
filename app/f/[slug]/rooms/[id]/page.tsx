@@ -519,40 +519,43 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
               );
             })}
           </ul>
-          <details className="mt-2 border-t border-line pt-3">
-            <summary className="cursor-pointer py-1 text-sm font-semibold text-flare">Schedule something for this room</summary>
-            <form action={saveEvent} className="mt-3 grid gap-3 sm:grid-cols-[1fr_170px_150px_auto] sm:items-end">
-              <input type="hidden" name="slug" value={facility.slug} />
-              <input type="hidden" name="roomId" value={room.id} />
-              <input type="hidden" name="back" value={`${here}#tasks`} />
-              <input type="hidden" name="kind" value="task" />
-              <OnceToken />
-              <div>
-                <label className="label" htmlFor="ev-title">
-                  What
-                </label>
-                <input id="ev-title" name="title" className="field" maxLength={120} placeholder="Defoliation, day 21" required />
-              </div>
-              <div>
-                <label className="label" htmlFor="ev-date">
-                  When
-                </label>
-                <input id="ev-date" name="date" type="date" className="field" min={FIRST_DAY} max={LAST_DAY} defaultValue={today} required />
-              </div>
-              <div>
-                <label className="label" htmlFor="ev-owner">
-                  Who
-                </label>
-                <select id="ev-owner" name="owner" className="field" defaultValue="client">
-                  <option value="client">Grower</option>
-                  <option value="rgs">Consultant</option>
-                </select>
-              </div>
-              <SubmitButton className="btn-ghost" pendingText="Adding…">
-                Add
-              </SubmitButton>
-            </form>
-          </details>
+          {/* An archived room takes nothing new, as it takes no entries. */}
+          {!room.archivedAt && (
+            <details className="mt-2 border-t border-line pt-3">
+              <summary className="cursor-pointer py-1 text-sm font-semibold text-flare">Schedule something for this room</summary>
+              <form action={saveEvent} className="mt-3 grid gap-3 sm:grid-cols-[1fr_170px_150px_auto] sm:items-end">
+                <input type="hidden" name="slug" value={facility.slug} />
+                <input type="hidden" name="roomId" value={room.id} />
+                <input type="hidden" name="back" value={`${here}#tasks`} />
+                <input type="hidden" name="kind" value="task" />
+                <OnceToken />
+                <div>
+                  <label className="label" htmlFor="ev-title">
+                    What
+                  </label>
+                  <input id="ev-title" name="title" className="field" maxLength={120} placeholder="Defoliation, day 21" required />
+                </div>
+                <div>
+                  <label className="label" htmlFor="ev-date">
+                    When
+                  </label>
+                  <input id="ev-date" name="date" type="date" className="field" min={FIRST_DAY} max={LAST_DAY} defaultValue={today} required />
+                </div>
+                <div>
+                  <label className="label" htmlFor="ev-owner">
+                    Who
+                  </label>
+                  <select id="ev-owner" name="owner" className="field" defaultValue="client">
+                    <option value="client">Grower</option>
+                    <option value="rgs">Consultant</option>
+                  </select>
+                </div>
+                <SubmitButton className="btn-ghost" pendingText="Adding…">
+                  Add
+                </SubmitButton>
+              </form>
+            </details>
+          )}
         </div>
       </section>
 
@@ -610,9 +613,11 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
               Runoff by feed zone
               {zoneEntry && <span className="ml-2 text-sm font-normal text-muted">{zoneEntry.dayOfFlower !== undefined ? `day ${zoneEntry.dayOfFlower}, ` : ""}{fmtDay(zoneEntry.day)}</span>}
             </h3>
-            <Link href={entryHref} className="py-1 text-xs font-semibold text-flare hover:underline">
-              Enter runoff reads
-            </Link>
+            {!room.archivedAt && (
+              <Link href={entryHref} className="py-1 text-xs font-semibold text-flare hover:underline">
+                Enter runoff reads
+              </Link>
+            )}
           </div>
           {zoneEntry?.zones?.length ? (
             <div className="mt-2 overflow-x-auto" tabIndex={0} role="region" aria-label="Runoff by feed zone, scrolls sideways on a phone">
@@ -721,34 +726,40 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
 
       {/* ── Sensor exports ── */}
       <section id="graphs" className="card mt-10 scroll-mt-28 p-4 sm:p-5">
-        <h2 className="text-lg text-bone">Add a sensor graph</h2>
+        <h2 className="text-lg text-bone">{room.archivedAt ? "Sensor graphs" : "Add a sensor graph"}</h2>
         {sp.saved && WHERE[sp.saved] === "graphs" && <Notice className="mt-3">{MESSAGES[sp.saved]}</Notice>}
         {sp.err && WHERE[sp.err] === "graphs" && <Notice tone="error" className="mt-3">{ERRORS[sp.err]}</Notice>}
-        <p className="mt-1 max-w-3xl text-sm text-muted">
-          Export the room from {platform || "Aroya, Growlink or TrolMaster"} as a CSV and upload it. Water content, substrate EC, temperature, RH, VPD and CO₂ columns are read by their headers and drawn above, under irrigation or environment. Readings from an earlier run are drawn on that run&apos;s page.
-        </p>
-        <form action={uploadSeries} className="mt-4 grid gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end">
-          {/* A refused paste comes back into the box (KeepTyped); a picked file cannot. */}
-          <KeepTyped id={`${facility.slug}:export:${room.id}`} done={sp.saved === "export"} />
-          <OnceToken />
-          <input type="hidden" name="slug" value={facility.slug} />
-          <input type="hidden" name="roomId" value={room.id} />
-          <div>
-            <label className="label" htmlFor="export">
-              CSV export, up to 3 MB
-            </label>
-            <ExportField id="export" name="export" className="block w-full text-sm text-muted file:mr-3 file:rounded-full file:border file:border-edge file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-bone" />
-          </div>
-          <div>
-            <label className="label" htmlFor="paste">
-              Or paste the rows
-            </label>
-            <textarea id="paste" name="paste" className="field min-h-[44px]" rows={1} placeholder="time,wc,ec" />
-          </div>
-          <SubmitButton className="btn-ghost" pendingText="Uploading…">
-            Upload and draw
-          </SubmitButton>
-        </form>
+        {room.archivedAt ? (
+          <p className="mt-1 max-w-3xl text-sm text-muted">Archived, so it takes no new exports. To add one, untick Archive on its profile.</p>
+        ) : (
+          <>
+            <p className="mt-1 max-w-3xl text-sm text-muted">
+              Export the room from {platform || "Aroya, Growlink or TrolMaster"} as a CSV and upload it. Water content, substrate EC, temperature, RH, VPD and CO₂ columns are read by their headers and drawn above, under irrigation or environment. Readings from an earlier run are drawn on that run&apos;s page.
+            </p>
+            <form action={uploadSeries} className="mt-4 grid gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end">
+              {/* A refused paste comes back into the box (KeepTyped); a picked file cannot. */}
+              <KeepTyped id={`${facility.slug}:export:${room.id}`} done={sp.saved === "export"} />
+              <OnceToken />
+              <input type="hidden" name="slug" value={facility.slug} />
+              <input type="hidden" name="roomId" value={room.id} />
+              <div>
+                <label className="label" htmlFor="export">
+                  CSV export, up to 3 MB
+                </label>
+                <ExportField id="export" name="export" className="block w-full text-sm text-muted file:mr-3 file:rounded-full file:border file:border-edge file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-bone" />
+              </div>
+              <div>
+                <label className="label" htmlFor="paste">
+                  Or paste the rows
+                </label>
+                <textarea id="paste" name="paste" className="field min-h-[44px]" rows={1} placeholder="time,wc,ec" />
+              </div>
+              <SubmitButton className="btn-ghost" pendingText="Uploading…">
+                Upload and draw
+              </SubmitButton>
+            </form>
+          </>
+        )}
       </section>
 
       {/* ── Videos ── */}
