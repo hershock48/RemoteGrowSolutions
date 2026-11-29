@@ -1,16 +1,51 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import Shell from "@/components/Shell";
+import ConfirmButton from "@/components/ConfirmButton";
 import LineChart, { Legend } from "@/components/LineChart";
+import Notice from "@/components/Notice";
+import PrintButton from "@/components/PrintButton";
+import StatusMark from "@/components/StatusMark";
+import SubmitButton from "@/components/SubmitButton";
+import { approveRevision, discardRevision } from "@/app/f/actions";
 import { requireFacility } from "@/lib/load";
 import { store } from "@/lib/store";
-import { addDays, flowerDay, fmtDay } from "@/lib/dates";
+import { addDays, fmtDay, fmtShortDate, fmtStamp, todayIn } from "@/lib/dates";
+import { daysInWeek, runForWeek, weekWords } from "@/lib/report";
 import { delta, ecSeries, previousQuarter, quarterKpis, quarterOf, runReadings } from "@/lib/series";
 import { SITE } from "@/lib/site";
 import type { Cycle } from "@/lib/types";
 
-export const metadata: Metadata = { title: "Weekly report" };
+type Params = { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ saved?: string; found?: string; version?: string }> };
+
+// The gate and the report, once per request: the title needs them as well,
+// and must 404 exactly where the page does, so a draft's week never reaches a grower.
+const load = cache(async (slug: string, id: string) => {
+  const access = await requireFacility(slug);
+  const r = await store.report(id);
+  if (!r || r.facilityId !== access.facility.id) notFound();
+  if (r.status !== "approved" && access.viewer !== "rgs") notFound();
+  return { ...access, r };
+});
+
+export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  const { slug, id } = await params;
+  const { facility, r, today } = await load(slug, id);
+  return { title: `Week of ${weekWords(r.weekOf, today)} · ${facility.name}` };
+}
+
+/** What a save just did, in the words of the screen it lands on. */
+const SAVED: Record<string, string> = {
+  draft: "Draft saved. The grower cannot see it until you approve it.",
+  approved: "Approved. The grower can read it now.",
+  unapproved: "Back to draft. The grower no longer sees it.",
+  revision: "Changes saved and not published. The grower still reads the approved version.",
+  unchanged: "Nothing differs from what the grower reads, so there is nothing waiting to publish.",
+  discarded: "Changes discarded. This is the report as the grower reads it.",
+  "1": "Saved.",
+};
 
 /**
  * The deliverable. Words from the consultant, then the quarter's three
@@ -23,23 +58,26 @@ export const metadata: Metadata = { title: "Weekly report" };
  * edited after approval the chart moves and the text does not, which is
  * the honest outcome for a document that says "at the time of writing".
  */
-export default async function ReportPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ saved?: string }> }) {
+export default async function ReportPage({ params, searchParams }: Params) {
   const { slug, id } = await params;
   const sp = await searchParams;
-  const { facility, viewer } = await requireFacility(slug);
-  const r = await store.report(id);
-  if (!r || r.facilityId !== facility.id) notFound();
-  if (r.status !== "approved" && viewer !== "rgs") notFound();
+  const { facility, viewer, today, r } = await load(slug, id);
   const base = `/f/${facility.slug}`;
   const weekEnd = addDays(r.weekOf, 6);
+  // The grower reads the approved words, always. The consultant reads the
+  // unpublished changes when there are some, to see them before approving,
+  // and can switch to what the grower reads.
+  const pending = viewer === "rgs" ? r.revision : undefined;
+  const showPending = !!pending && sp.version !== "approved";
+  const words = showPending && pending ? pending : r;
+  const approvedOn = r.approvedAt ? fmtShortDate(todayIn(facility.timezone, new Date(r.approvedAt)), today) : "";
 
   const [rooms, cycles, weekCheckins] = await Promise.all([store.rooms(facility.id), store.cycles(facility.id), store.checkinsBetween(facility.id, r.weekOf, weekEnd)]);
   const flower = rooms.filter((x) => x.kind === "flower" && !x.archivedAt);
-  // The run each room was on at the end of the report's week.
-  const runAt = (roomId: string): Cycle | null =>
-    cycles
-      .filter((c) => c.roomId === roomId && c.flipDate <= weekEnd && (c.status === "active" || !c.harvestedOn || c.harvestedOn >= r.weekOf))
-      .sort((a, b) => b.flipDate.localeCompare(a.flipDate))[0] ?? null;
+  // The run each room's week belongs to: the one its entries carry (a room
+  // that turned over mid-week charts the run with more of the week), the
+  // same rule the draft names runs by (lib/report.ts).
+  const runAt = (roomId: string): Cycle | null => runForWeek(roomId, cycles, weekCheckins, r.weekOf, weekEnd);
   const charts = (
     await Promise.all(
       flower.map(async (room) => {
@@ -50,9 +88,8 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         // old drew part of the run or none of it.
         const rs = runReadings(await store.checkinsForRun(room.id, cycle.id, cycle.flipDate, weekEnd, weekEnd), cycle).filter((x) => x.c.day <= weekEnd);
         const series = ecSeries(rs, room);
-        const d0 = Math.max(1, flowerDay(cycle.flipDate, r.weekOf) ?? 1);
-        const d1 = Math.max(d0, flowerDay(cycle.flipDate, weekEnd) ?? d0);
-        return { room, cycle, series, shade: [d0, d1] as [number, number] };
+        const shade = daysInWeek(cycle, r.weekOf, weekEnd);
+        return { room, cycle, series, shade };
       })
     )
   ).filter((x): x is NonNullable<typeof x> => x !== null);
@@ -64,21 +101,50 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   return (
     <Shell facility={facility} viewer={viewer} backend={store.backend} current="/reports">
       <div className="no-print flex flex-wrap items-center justify-between gap-3">
-        <Link href={`${base}/reports`} className="text-sm text-muted hover:text-flare">
+        <Link href={`${base}/reports`} className="hit py-1 text-sm text-muted hover:text-flare">
           All reports
         </Link>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {viewer === "rgs" && (
             <Link href={`${base}/reports/${r.id}/edit`} className="btn-ghost">
               Edit
             </Link>
           )}
+          <PrintButton />
         </div>
       </div>
-      {sp.saved && (
-        <p className="no-print mt-3 text-sm text-ok" role="status">
-          Saved.
-        </p>
+      {viewer === "rgs" && sp.saved && SAVED[sp.saved] && <Notice className="no-print mt-4">{SAVED[sp.saved]}</Notice>}
+      {viewer === "rgs" && sp.found === "approved" && (
+        <Notice tone="info" className="no-print mt-4">
+          The week of {weekWords(r.weekOf, today)} already has an approved report, shown below. Use Edit to change it.
+        </Notice>
+      )}
+      {pending && (
+        <Notice tone="info" className="no-print mt-4">
+          <p>
+            {showPending ? "You are reading unpublished changes" : "You are reading the report as the grower reads it"}, saved{" "}
+            {fmtStamp(pending.savedAt, facility.timezone)}. The grower reads the version approved {approvedOn}.{" "}
+            <Link href={showPending ? `${base}/reports/${r.id}?version=approved` : `${base}/reports/${r.id}`} className="hit font-semibold text-flare hover:underline">
+              {showPending ? "See what the grower reads" : "See your changes"}
+            </Link>
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <form action={approveRevision}>
+              <input type="hidden" name="slug" value={facility.slug} />
+              <input type="hidden" name="id" value={r.id} />
+              <SubmitButton className="btn-primary" pendingText="Approving…">
+                Approve the changes
+              </SubmitButton>
+            </form>
+            <form action={discardRevision}>
+              <input type="hidden" name="slug" value={facility.slug} />
+              <input type="hidden" name="id" value={r.id} />
+              <ConfirmButton className="btn-ghost" confirmText="Press again to discard" pendingText="Discarding…">
+                Discard the changes
+              </ConfirmButton>
+            </form>
+          </div>
+        </Notice>
       )}
 
       <article className="print-sheet card mt-6 p-7 sm:p-10 print:mt-0 print:border-0 print:p-0">
@@ -90,15 +156,16 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
               Week of {fmtDay(r.weekOf, { month: "long", day: "numeric" })} to {fmtDay(weekEnd, { month: "long", day: "numeric", year: "numeric" })}
             </p>
           </div>
-          <span className={`pill ${r.status === "approved" ? "text-ok" : "text-warn"}`}>
-            {r.status === "approved" ? `Approved ${r.approvedAt ? new Date(r.approvedAt).toLocaleDateString("en-US") : ""}` : "Draft, not yet sent"}
-          </span>
+          <div className="flex flex-wrap gap-2">
+            <span className={`pill ${r.status === "approved" ? "text-ok" : "text-warn"}`}>{r.status === "approved" ? `Approved ${approvedOn}` : "Draft, not yet sent"}</span>
+            {showPending && <span className="pill text-warn">Unpublished changes</span>}
+          </div>
         </header>
 
-        {r.note && (
+        {words.note && (
           <section className="mt-8 print-break">
             <h2 className="text-lg text-bone">From your consultant</h2>
-            <p className="mt-2 whitespace-pre-line text-[15px] leading-relaxed text-bone/90">{r.note}</p>
+            <p className="mt-2 whitespace-pre-line text-[15px] leading-relaxed text-bone/90">{words.note}</p>
           </section>
         )}
 
@@ -138,13 +205,13 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         )}
 
         <div className="mt-8 grid gap-8 md:grid-cols-2">
-          <Block title="Week behind" items={r.behind} />
-          <Block title="Week ahead" items={r.ahead} />
+          <Block title="Week behind" items={words.behind} />
+          <Block title="Week ahead" items={words.ahead} />
         </div>
 
         <section className="mt-8 print-break">
           <h2 className="text-lg text-bone">Priority actions</h2>
-          {r.actions.length === 0 ? (
+          {words.actions.length === 0 ? (
             <p className="mt-2 text-sm text-muted">None carried.</p>
           ) : (
             <table className="tbl mt-3">
@@ -156,11 +223,11 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
                 </tr>
               </thead>
               <tbody>
-                {r.actions.map((a, i) => (
+                {words.actions.map((a, i) => (
                   <tr key={i}>
                     <td>{a.text}</td>
                     <td className="text-muted">{a.owner === "rgs" ? "Consultant" : "Grower"}</td>
-                    <td className="text-muted">{a.due ? fmtDay(a.due) : ""}</td>
+                    <td className="text-muted">{a.due ? fmtShortDate(a.due, today) : ""}</td>
                   </tr>
                 ))}
               </tbody>
@@ -168,14 +235,14 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
           )}
         </section>
 
-        {r.exceptions.length > 0 && (
+        {words.exceptions.length > 0 && (
           <section className="mt-8 print-break">
             <h2 className="text-lg text-bone">KPI exceptions at the time of writing</h2>
             <ul className="mt-2 space-y-1.5 text-[15px] text-bone/90">
-              {r.exceptions.map((x, i) => (
+              {words.exceptions.map((x, i) => (
                 <li key={i} className="flex gap-2">
-                  <span className="mt-2 dot dot-warn" aria-hidden="true" />
-                  <span>{x}</span>
+                  <StatusMark tone="warn" label="" className="mt-1.5 self-start" />
+                  <span className="whitespace-pre-line">{x}</span>
                 </li>
               ))}
             </ul>
@@ -187,7 +254,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         </footer>
       </article>
       <div className="print-footer" aria-hidden="true">
-        {SITE.name} · {facility.name} · week of {fmtDay(r.weekOf)} to {fmtDay(weekEnd, { month: "short", day: "numeric", year: "numeric" })}
+        {SITE.name} · {facility.name} · week of {weekWords(r.weekOf)}, {weekEnd.slice(0, 4)}
       </div>
     </Shell>
   );
@@ -221,8 +288,11 @@ function Block({ title, items }: { title: string; items: string[] }) {
         <p className="mt-2 text-sm text-muted">Nothing recorded.</p>
       ) : (
         <ul className="mt-3 space-y-3 text-[15px] leading-relaxed text-bone/90">
+          {/* An item can hold a grower's note typed on two lines: its breaks show. */}
           {items.map((x, i) => (
-            <li key={i}>{x}</li>
+            <li key={i} className="whitespace-pre-line">
+              {x}
+            </li>
           ))}
         </ul>
       )}

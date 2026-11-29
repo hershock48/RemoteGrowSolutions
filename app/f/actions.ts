@@ -3,8 +3,9 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { doorFor, hashPasscode, isAdmin, newSalt, PASSCODE_MIN, viewerFor, type Viewer } from "@/lib/auth";
-import { addDays, isISODate, todayIn, weekStart } from "@/lib/dates";
+import { addDays, diffDays, isISODate, todayIn, weekStart } from "@/lib/dates";
 import { int, num, q, safePath, SLUG, slugify, str } from "@/lib/forms";
+import { parseActions, planCallSync } from "@/lib/calls";
 import { liveLink } from "@/lib/livelink";
 import { irrigation } from "@/lib/irrigation";
 import { buildSchedule, parseHHMM } from "@/lib/schedule";
@@ -13,7 +14,7 @@ import { inCalendarYears, isRunItem, mergeEvent } from "@/lib/calendar";
 import { once } from "@/lib/once";
 import { colsOfKind, EXPORT_MAX_BYTES, parseSensorCsv, PASTE_MAX_CHARS } from "@/lib/sensorcsv";
 import { loadDashboard } from "@/lib/load";
-import { draftReport } from "@/lib/report";
+import { draftReport, draftWeekFor, reportLines, sameWords } from "@/lib/report";
 import { dayOf } from "@/lib/rules";
 import { checkRun, holdsNothing, overlapping, refile, reopenable, sameDays, type RunErr } from "@/lib/runs";
 import { exportsForRoom, exportsOfRun, runReadings } from "@/lib/series";
@@ -22,7 +23,7 @@ import { open, seal, secretsReady } from "@/lib/secret";
 import { newId, store } from "@/lib/store";
 import { videoPrefix } from "@/lib/video";
 import { checkAroyaKey } from "@/lib/vendors";
-import type { ActionItem, CalEvent, CallNote, Checkin, Cycle, EventKind, Facility, Phase, Readiness, Report, Room, RoomKind, Schedule, SensorConnection, TaskAuto, TaskTemplate, Targets, ZoneRead } from "@/lib/types";
+import type { CalEvent, CallNote, Checkin, Cycle, EventKind, Facility, Phase, Readiness, Report, ReportText, Room, RoomKind, Schedule, SensorConnection, TaskAuto, TaskTemplate, Targets, ZoneRead } from "@/lib/types";
 
 /**
  * Every write behind the facility door. Each action loads the facility by
@@ -1028,71 +1029,80 @@ export async function resetPasscode(_prev: PasscodeReply, fd: FormData): Promise
 
 /* ------------------------------ calls ------------------------------ */
 
-function parseActions(text: string): ActionItem[] {
-  // One per line: "grower: verify emitter rates by 2026-11-08" or "rgs: review substrate trends".
-  return text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .map((l) => {
-      const m = l.match(/^(rgs|grower|client)\s*:\s*(.+)$/i);
-      const owner: "rgs" | "client" = m && m[1].toLowerCase() === "rgs" ? "rgs" : "client";
-      let body = m ? m[2].trim() : l;
-      let due: string | undefined;
-      const d = body.match(/\b(\d{4}-\d{2}-\d{2})\b\.?$/);
-      // A year the calendar cannot show stays in the text: no week would list the item.
-      if (d && inCalendarYears(d[1])) {
-        due = d[1];
-        body = body.slice(0, d.index).replace(/\s*(by|due|on)\s*$/i, "").trim();
-      }
-      return { text: body, owner, due };
-    });
-}
-
+/**
+ * The call, written up. Its action items are lines of text, read by
+ * lib/calls.ts: an owner word, a date in any of the usual forms, a room by
+ * name. They go on the calendar when the client summary is delivered, and
+ * every save after that brings the calendar in line with the note
+ * (planCallSync says exactly how, and what it leaves alone).
+ */
 export async function saveCall(fd: FormData): Promise<void> {
   const { facility, today } = await gateAdmin(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const id = str(fd, "id", 40);
   const existing = id ? await store.call(id) : null;
-  if (existing && existing.facilityId !== facility.id) redirect(`${base}/notes`);
+  if (id && (!existing || existing.facilityId !== facility.id)) redirect(`${base}/notes`);
   const heldOn = str(fd, "heldOn", 10) || today;
-  if (!isISODate(heldOn)) redirect(`${base}/notes/new${q({ err: "date" })}`);
-  const actions = parseActions(str(fd, "actions", 4000));
+  // Back to the form, still for the Call item it was started from.
+  if (!isISODate(heldOn) || heldOn > today) redirect(`${base}/notes/new${q({ edit: existing?.id, event: str(fd, "event", 40), err: "date" })}`);
+  // A double press, or a form the browser sent twice: the first send did the work.
+  if (!(await once(fd.get("once")))) redirect(`${base}/notes`);
+  const callId = existing?.id ?? newId("call");
+  const deliver = str(fd, "approve", 4) === "yes";
+  const approvedAt = deliver ? Date.now() : existing?.approvedAt;
+  const rooms = (await store.rooms(facility.id)).filter((r) => !r.archivedAt);
+  const sync = planCallSync({
+    call: { id: callId, facilityId: facility.id, heldOn },
+    before: existing?.actions ?? [],
+    after: parseActions(str(fd, "actions", 4000), heldOn, rooms),
+    events: approvedAt ? await store.callEvents(facility.id, callId) : [],
+    delivered: !!approvedAt,
+    now: Date.now(),
+    newId: () => newId("ev"),
+  });
   const note: CallNote = {
-    id: existing?.id ?? newId("call"),
+    id: callId,
     facilityId: facility.id,
     heldOn,
     weekOf: weekStart(heldOn),
     internal: str(fd, "internal", 20000),
     client: str(fd, "client", 20000),
-    actions,
-    approvedAt: str(fd, "approve", 4) === "yes" ? Date.now() : existing?.approvedAt,
+    actions: sync.actions,
+    approvedAt,
     createdAt: existing?.createdAt ?? Date.now(),
   };
   await store.saveCall(note);
-  // Action items with a date become calendar tasks, once. Re-saving a call
-  // does not duplicate them: the title carries the call id as its source key.
-  if (!existing) {
-    for (const a of actions) {
-      if (!a.due) continue;
-      await store.saveEvent({
-        id: newId("ev"),
-        facilityId: facility.id,
-        date: a.due,
-        title: a.text,
-        kind: "task",
-        owner: a.owner,
-        source: "call",
-        note: `From the call of ${heldOn}.`,
-        createdBy: "rgs",
-        createdAt: Date.now(),
-      });
-    }
-  }
+  for (const e of [...sync.create, ...sync.update]) await store.saveEvent(e);
+  for (const gone of sync.remove) await store.deleteEvent(gone);
+  // The call has happened, so its Call item on the calendar is done. Only on
+  // the first save, so an item somebody unticks later stays unticked.
+  const ticked = existing ? null : await tickTheCall(facility.id, heldOn, str(fd, "event", 40), today);
   revalidatePath(base, "layout");
-  // `call` names it, so the notes list shows it even when it is older than
-  // the newest few the list opens with.
-  redirect(`${base}/notes${q({ saved: "1", call: note.id })}`);
+  // `id` names the call: the notes list says what the save did beside it,
+  // and lists every call when it is older than the newest few the list opens with.
+  redirect(`${base}/notes${q({ saved: deliver ? "delivered" : approvedAt ? "updated" : "draft", id: note.id, ticked: ticked?.id })}`);
+}
+
+/**
+ * The Call item a write-up is for: the one it was started from (only that
+ * one, and only while it is open), else the open one of that week nearest
+ * the day held. A write-up is started only from a call that has happened
+ * (the calendar offers it on items dated today or earlier), so a later item
+ * named in the form counts as none named.
+ */
+async function tickTheCall(facilityId: string, heldOn: string, from: string, today: string): Promise<CalEvent | null> {
+  const ours = (e: CalEvent | null): e is CalEvent => !!e && e.facilityId === facilityId && e.kind === "call";
+  const found = from ? await store.event(from) : null;
+  const named = found && found.date <= today ? found : null;
+  const week = weekStart(heldOn);
+  const target = ours(named)
+    ? named.doneAt
+      ? undefined
+      : named
+    : (await store.eventsBetween(facilityId, week, addDays(week, 6))).filter((e) => ours(e) && !e.doneAt).sort((a, b) => Math.abs(diffDays(a.date, heldOn)) - Math.abs(diffDays(b.date, heldOn)) || a.date.localeCompare(b.date))[0];
+  if (!target) return null;
+  await store.saveEvent({ ...target, doneAt: Date.now(), doneBy: "rgs", updatedAt: Date.now() });
+  return target;
 }
 
 /* ------------------------------ reports ------------------------------ */
@@ -1101,17 +1111,23 @@ export async function draftWeek(fd: FormData): Promise<void> {
   const { facility, today } = await gateAdmin(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const w = str(fd, "weekOf", 10);
-  const weekOf = isISODate(w) ? weekStart(w) : weekStart(addDays(today, -7));
+  const weekOf = isISODate(w) ? weekStart(w) : draftWeekFor(today);
+  // A week with a report is opened, never drafted over. An approved one opens
+  // as the grower reads it, with a line that says so, not in the editor.
   const existing = await store.reportForWeek(facility.id, weekOf);
-  if (existing) redirect(`${base}/reports/${existing.id}/edit`);
+  if (existing) redirect(existing.status === "approved" ? `${base}/reports/${existing.id}${q({ found: "approved" })}` : `${base}/reports/${existing.id}/edit${q({ found: "draft" })}`);
+  // A double press: the first send drafted it.
+  if (!(await once(fd.get("once")))) redirect(`${base}/reports`);
   const end = addDays(weekOf, 6);
   const d = await loadDashboard(facility, today);
-  const [checkins, events, upcoming] = await Promise.all([
+  const [checkins, events, upcoming, calls] = await Promise.all([
     store.checkinsBetween(facility.id, weekOf, end),
     store.eventsBetween(facility.id, weekOf, end),
     store.eventsBetween(facility.id, addDays(end, 1), addDays(end, 7)),
+    store.calls(facility.id),
   ]);
-  const draft = draftReport({ weekOf, rooms: d.rooms, cycles: d.cycles, checkins, events, upcoming, flags: d.flags });
+  const held = calls.filter((c) => c.heldOn >= weekOf && c.heldOn <= end);
+  const draft = draftReport({ weekOf, rooms: d.rooms, cycles: d.cycles, checkins, events, upcoming, flags: d.flags, calls: held });
   const report: Report = {
     id: newId("rep"),
     facilityId: facility.id,
@@ -1125,33 +1141,86 @@ export async function draftWeek(fd: FormData): Promise<void> {
   redirect(`${base}/reports/${report.id}/edit`);
 }
 
-const lines = (s: string) =>
-  s
-    .split(/\r?\n/)
-    .map((l) => l.replace(/^\s*[-•*]\s*/, "").trim())
-    .filter(Boolean);
+/** The words of a report as the edit form sent them. */
+const reportWords = (fd: FormData, weekOf: string): ReportText => ({
+  behind: reportLines(str(fd, "behind", 20000)),
+  ahead: reportLines(str(fd, "ahead", 20000)),
+  exceptions: reportLines(str(fd, "exceptions", 20000)),
+  actions: parseActions(str(fd, "actions", 8000), weekOf),
+  note: str(fd, "note", 8000),
+});
 
+/**
+ * Save a report. A draft takes the words as sent. An APPROVED report is
+ * what the grower reads, so its words stay as approved and the edit waits
+ * beside them as unpublished changes (Report.revision), until "Save and
+ * approve again" publishes it or Discard drops it. Pulling back to draft
+ * takes the report away from the grower, with the words as sent.
+ */
 export async function saveReport(fd: FormData): Promise<void> {
   const { facility } = await gateAdmin(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const r = await store.report(str(fd, "id", 40));
   if (!r || r.facilityId !== facility.id) redirect(`${base}/reports`);
-  r.behind = lines(str(fd, "behind", 20000));
-  r.ahead = lines(str(fd, "ahead", 20000));
-  r.exceptions = lines(str(fd, "exceptions", 20000));
-  r.actions = parseActions(str(fd, "actions", 8000));
-  r.note = str(fd, "note", 8000);
-  r.updatedAt = Date.now();
+  const words = reportWords(fd, r.weekOf);
+  const now = Date.now();
+  let saved: string;
   if (str(fd, "approve", 4) === "yes") {
-    r.status = "approved";
-    r.approvedAt = Date.now();
+    Object.assign(r, words, { status: "approved", approvedAt: now });
+    delete r.revision;
+    saved = "approved";
   } else if (str(fd, "unapprove", 4) === "yes") {
-    r.status = "draft";
-    r.approvedAt = undefined;
+    Object.assign(r, words, { status: "draft" });
+    delete r.approvedAt;
+    delete r.revision;
+    saved = "unapproved";
+  } else if (r.status === "approved") {
+    if (sameWords(words, r)) {
+      delete r.revision;
+      saved = "unchanged";
+    } else {
+      r.revision = { ...words, savedAt: now };
+      saved = "revision";
+    }
+  } else {
+    Object.assign(r, words);
+    saved = "draft";
   }
+  r.updatedAt = now;
   await store.saveReport(r);
   revalidatePath(base, "layout");
-  redirect(`${base}/reports/${r.id}${q({ saved: "1" })}`);
+  redirect(`${base}/reports/${r.id}${q({ saved })}`);
+}
+
+/** Publish the unpublished changes of an approved report: the grower reads them from now on. */
+export async function approveRevision(fd: FormData): Promise<void> {
+  const { facility } = await gateAdmin(str(fd, "slug", 40));
+  const base = `/f/${facility.slug}`;
+  const r = await store.report(str(fd, "id", 40));
+  if (!r || r.facilityId !== facility.id) redirect(`${base}/reports`);
+  if (r.status === "approved" && r.revision) {
+    const { savedAt: _savedAt, ...words } = r.revision;
+    Object.assign(r, words, { approvedAt: Date.now(), updatedAt: Date.now() });
+    delete r.revision;
+    await store.saveReport(r);
+    revalidatePath(base, "layout");
+  }
+  redirect(`${base}/reports/${r.id}${q({ saved: "approved" })}`);
+}
+
+/** Drop the unpublished changes. The approved words are untouched. */
+export async function discardRevision(fd: FormData): Promise<void> {
+  const { facility } = await gateAdmin(str(fd, "slug", 40));
+  const base = `/f/${facility.slug}`;
+  const r = await store.report(str(fd, "id", 40));
+  if (!r || r.facilityId !== facility.id) redirect(`${base}/reports`);
+  if (r.revision) {
+    delete r.revision;
+    r.updatedAt = Date.now();
+    await store.saveReport(r);
+    revalidatePath(base, "layout");
+  }
+  redirect(`${base}/reports/${r.id}${q({ saved: "discarded" })}`);
 }
 
 /* ------------------------------ admin: facilities ------------------------------ */

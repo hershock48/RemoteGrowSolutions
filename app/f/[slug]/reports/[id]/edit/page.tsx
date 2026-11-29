@@ -1,85 +1,144 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { cache } from "react";
 import Shell from "@/components/Shell";
-import { saveReport } from "@/app/f/actions";
+import ConfirmButton from "@/components/ConfirmButton";
+import KeepTyped from "@/components/KeepTyped";
+import Notice from "@/components/Notice";
+import SubmitButton from "@/components/SubmitButton";
+import { discardRevision, saveReport } from "@/app/f/actions";
+import { actionLine } from "@/lib/calls";
+import { fmtShortDate, fmtStamp, todayIn } from "@/lib/dates";
 import { requireFacility } from "@/lib/load";
+import { itemsText, weekWords } from "@/lib/report";
 import { store } from "@/lib/store";
-import { addDays, fmtDay } from "@/lib/dates";
 
-export const metadata: Metadata = { title: "Edit report" };
+type Params = { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ found?: string }> };
 
-export default async function EditReport({ params }: { params: Promise<{ slug: string; id: string }> }) {
-  const { slug, id } = await params;
-  const { facility, viewer } = await requireFacility(slug);
-  if (viewer !== "rgs") redirect(`/f/${facility.slug}/reports`);
+// The gate and the report, once per request, for the title and the page.
+const load = cache(async (slug: string, id: string) => {
+  const access = await requireFacility(slug);
+  if (access.viewer !== "rgs") redirect(`/f/${access.facility.slug}/reports`);
   const r = await store.report(id);
-  if (!r || r.facilityId !== facility.id) notFound();
+  if (!r || r.facilityId !== access.facility.id) notFound();
+  return { ...access, r };
+});
+
+export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  const { slug, id } = await params;
+  const { facility, r, today } = await load(slug, id);
+  return { title: `Edit the week of ${weekWords(r.weekOf, today)} · ${facility.name}` };
+}
+
+export default async function EditReport({ params, searchParams }: Params) {
+  const { slug, id } = await params;
+  const sp = await searchParams;
+  const { facility, viewer, today, r } = await load(slug, id);
   const base = `/f/${facility.slug}`;
-  const actionsText = r.actions.map((a) => `${a.owner === "rgs" ? "rgs" : "grower"}: ${a.text}${a.due ? ` by ${a.due}` : ""}`).join("\n");
+  const approved = r.status === "approved";
+  // An approved report with changes waiting opens on those changes.
+  const words = r.revision ?? r;
+  const approvedOn = r.approvedAt ? fmtShortDate(todayIn(facility.timezone, new Date(r.approvedAt)), today) : "";
 
   return (
     <Shell facility={facility} viewer={viewer} backend={store.backend} current="/reports">
-      <Link href={`${base}/reports/${r.id}`} className="text-sm text-muted hover:text-flare">
+      <Link href={`${base}/reports/${r.id}`} className="hit inline-block py-1 text-sm text-muted hover:text-flare">
         Back to the report
       </Link>
-      <p className="eyebrow mt-4">Edit · {r.status}</p>
-      <h1 className="mt-2 text-3xl sm:text-4xl">
-        Week of {fmtDay(r.weekOf)} to {fmtDay(addDays(r.weekOf, 6))}
-      </h1>
-      <p className="mt-3 max-w-2xl text-[15px] text-muted">
-        The draft below was assembled from the week&apos;s readings and the calendar. One item per line. Edit until it
-        says what you would say, then approve; the grower sees it only after that.
+      <p className="eyebrow mt-4">
+        {approved ? `Approved ${approvedOn}` : "Draft"} · {facility.name}
       </p>
+      <h1 className="mt-2 text-3xl sm:text-4xl">Week of {weekWords(r.weekOf, today)}</h1>
+      {approved ? (
+        <p className="mt-3 max-w-2xl text-[15px] text-muted">
+          The grower reads this report as you approved it on {approvedOn}. What you save here waits as unpublished changes,
+          and the grower sees them once you approve again.
+        </p>
+      ) : (
+        <p className="mt-3 max-w-2xl text-[15px] text-muted">
+          The draft below was put together from the week&apos;s entries, the calendar and the week&apos;s call notes. Edit until
+          it says what you would say, then approve. The grower sees it only after that.
+        </p>
+      )}
+      {sp.found === "draft" && (
+        <Notice tone="info" className="mt-4">
+          This week already had a draft, so it opened instead of a new one.
+        </Notice>
+      )}
+      {r.revision && (
+        <Notice tone="info" className="mt-4">
+          The boxes hold your unpublished changes, saved {fmtStamp(r.revision.savedAt, facility.timezone)}.
+        </Notice>
+      )}
 
       <form action={saveReport} className="mt-8 space-y-6">
+        <KeepTyped id={`${facility.slug}:report:${r.id}`} />
         <input type="hidden" name="slug" value={facility.slug} />
         <input type="hidden" name="id" value={r.id} />
         <div>
           <label className="label" htmlFor="note">
             From your consultant (your words, at the top)
           </label>
-          <textarea id="note" name="note" className="field min-h-[120px]" defaultValue={r.note} maxLength={8000} />
+          <textarea id="note" name="note" className="field min-h-[120px]" defaultValue={words.note} maxLength={8000} />
         </div>
         <div className="grid gap-6 lg:grid-cols-2">
           <div>
             <label className="label" htmlFor="behind">
               Week behind
             </label>
-            <textarea id="behind" name="behind" className="field min-h-[260px]" defaultValue={r.behind.join("\n")} />
+            <textarea id="behind" name="behind" className="field min-h-[260px]" defaultValue={itemsText(words.behind)} aria-describedby="items-hint" />
           </div>
           <div>
             <label className="label" htmlFor="ahead">
               Week ahead
             </label>
-            <textarea id="ahead" name="ahead" className="field min-h-[260px]" defaultValue={r.ahead.join("\n")} />
+            <textarea id="ahead" name="ahead" className="field min-h-[260px]" defaultValue={itemsText(words.ahead)} aria-describedby="items-hint" />
           </div>
           <div>
             <label className="label" htmlFor="actions">
               Priority actions
             </label>
-            <textarea id="actions" name="actions" className="field min-h-[160px]" defaultValue={actionsText} />
-            <span className="hint">One per line: &quot;grower: verify emitter rates by 2026-11-08&quot; or &quot;rgs: review substrate trends&quot;.</span>
+            <textarea id="actions" name="actions" className="field min-h-[160px]" defaultValue={words.actions.map((a) => actionLine(a, r.weekOf)).join("\n")} aria-describedby="actions-hint" />
+            <span id="actions-hint" className="hint">
+              One per line, starting with grower: or consultant:, with a date if it has one: &quot;grower: verify emitter rates by
+              Dec 3&quot;.
+            </span>
           </div>
           <div>
             <label className="label" htmlFor="exceptions">
               KPI exceptions
             </label>
-            <textarea id="exceptions" name="exceptions" className="field min-h-[160px]" defaultValue={r.exceptions.join("\n")} />
+            <textarea id="exceptions" name="exceptions" className="field min-h-[160px]" defaultValue={itemsText(words.exceptions)} aria-describedby="items-hint" />
           </div>
         </div>
+        <p id="items-hint" className="hint">
+          One item per line. A line indented further than the one above it belongs to that item, which is how a grower&apos;s
+          note typed on two lines stays one item.
+        </p>
         <div className="flex flex-wrap gap-3">
-          <button type="submit" className="btn-ghost">
-            Save draft
-          </button>
-          {r.status === "approved" ? (
-            <button type="submit" name="unapprove" value="yes" className="btn-ghost">
-              Save and pull back to draft
-            </button>
+          {approved ? (
+            <>
+              <SubmitButton name="approve" value="yes" pendingText="Approving…">
+                Save and approve again
+              </SubmitButton>
+              <SubmitButton className="btn-ghost">Save without publishing</SubmitButton>
+              <SubmitButton className="btn-ghost" name="unapprove" value="yes" pendingText="Pulling back…">
+                Save and pull back to draft
+              </SubmitButton>
+              {r.revision && (
+                <ConfirmButton className="btn-ghost" formAction={discardRevision} confirmText="Press again to discard" pendingText="Discarding…">
+                  Discard the changes
+                </ConfirmButton>
+              )}
+            </>
           ) : (
-            <button type="submit" name="approve" value="yes" className="btn-primary">
-              Save and approve
-            </button>
+            <>
+              <SubmitButton className="btn-ghost">Save draft</SubmitButton>
+              <SubmitButton name="approve" value="yes" pendingText="Approving…">
+                Save and approve
+              </SubmitButton>
+            </>
           )}
         </div>
       </form>

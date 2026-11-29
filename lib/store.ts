@@ -408,6 +408,15 @@ export const store = {
     const { rows } = await d.query(`SELECT data FROM call_notes WHERE id = $1`, [id]);
     return rows.length ? (rows[0].data as CallNote) : null;
   },
+  /** Calendar items a call note can own: the ones carrying its id, and call items from before items carried one. */
+  async callEvents(facilityId: string, callId: string): Promise<CalEvent[]> {
+    const d = await db();
+    const { rows } = await d.query(
+      `SELECT data FROM events WHERE facility_id = $1 AND (data->>'callId' = $2 OR (data->>'source' = 'call' AND data->>'callId' IS NULL))`,
+      [facilityId, callId]
+    );
+    return rows.map((r) => r.data as CalEvent);
+  },
 
   /* reports */
   async saveReport(r: Report) {

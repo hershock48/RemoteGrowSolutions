@@ -196,13 +196,23 @@ export type CalEvent = {
   doneBy?: "client" | "rgs";
   /** Where the event came from, so a schedule change is traceable. */
   source: "manual" | "auto" | "call";
+  /** The call note whose action item put it here (lib/calls.ts). Items written before 2026-11-28 have none. */
+  callId?: string;
   note?: string;
   createdBy: "client" | "rgs";
   createdAt: number;
   updatedAt?: number;
 };
 
-export type ActionItem = { text: string; owner: "client" | "rgs"; due?: string };
+export type ActionItem = {
+  text: string;
+  owner: "client" | "rgs";
+  due?: string;
+  /** The room the line names, when it names exactly one (lib/roomtag.ts). */
+  roomId?: string;
+  /** On a call note: the calendar item this line put on the calendar, so later saves can follow it. */
+  eventId?: string;
+};
 
 export type CallNote = {
   id: string;
@@ -234,7 +244,17 @@ export type Report = {
   approvedAt?: number;
   createdAt: number;
   updatedAt?: number;
+  /**
+   * Changes saved to an APPROVED report and not approved yet. The grower
+   * keeps reading the approved text in the fields above until the
+   * consultant approves again; discarding drops this and nothing else.
+   * Drafts never carry one, and reports saved before 2026-11-28 have none.
+   */
+  revision?: ReportText & { savedAt: number };
 };
+
+/** The words of a report, the part the consultant edits. */
+export type ReportText = Pick<Report, "behind" | "ahead" | "actions" | "exceptions" | "note">;
 
 export type Readiness = "qualified" | "conditional" | "restricted";
 

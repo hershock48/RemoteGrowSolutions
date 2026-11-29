@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { niceStep, ticks, yDomain, xDomain, scale, isOutside } from "../chart";
-import { compliance, quarterOf, previousQuarter, quarterKpis, runReadings, ecSeries, timeline, delta } from "../series";
+import { quarterOf, previousQuarter, quarterKpis, runReadings, ecSeries, timeline, delta } from "../series";
 import type { Checkin, Cycle, Room } from "../types";
 
 test("nice steps and ticks", () => {
@@ -52,15 +52,6 @@ test("timeline clamps and reports overrun", () => {
   const late = timeline(room, { ...cycle, flipDate: "2026-08-01" }, "2026-10-05");
   assert.equal(late.frac, 1);
   assert.equal(late.over, 3);
-});
-
-test("compliance counts check-ins per Monday week, newest last, current marked", () => {
-  const cs = [ci("2026-10-19", {}), ci("2026-10-21", {}), ci("2026-10-23", {}), ci("2026-10-28", {}), ci("2026-11-02", {})];
-  const w = compliance(cs, "2026-11-04");
-  assert.deepEqual(w.map((x) => x.weekOf), ["2026-10-12", "2026-10-19", "2026-10-26", "2026-11-02"]);
-  assert.deepEqual(w.map((x) => x.count), [0, 3, 1, 1]);
-  assert.equal(w[3].current, true);
-  assert.equal(w[0].current, false);
 });
 
 test("quarters and KPIs", () => {

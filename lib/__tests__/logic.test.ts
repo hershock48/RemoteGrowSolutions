@@ -185,7 +185,7 @@ test("the report draft reads the week back in plain sentences", () => {
     upcoming: [{ id: "e3", facilityId: "f1", roomId: "r1", date: "2026-11-05", title: "Weekly call", kind: "call", owner: "rgs", source: "auto", createdBy: "rgs", createdAt: 0 }],
     flags: [{ roomId: "r1", roomName: "Flower 01", severity: "attention", code: "runoff-ec", text: "Runoff EC 5.0 above the room's 4.5 ceiling." }],
   });
-  assert.match(d.behind[0], /Flower 01, GMO, day 19 to 25\. 2 check-ins\. Runoff averaged 13%, inside the 10 to 20% target\. Runoff EC averaged 4\.9 against a 3 feed, above the 4\.5 ceiling\./);
+  assert.match(d.behind[0], /Flower 01, GMO, day 19 to 25\. 2 entries\. Runoff averaged 13%, inside the 10 to 20% target\. Runoff EC averaged 4\.9 against a 3\.0 feed, above the 4\.5 ceiling\./);
   assert.match(d.behind[0], /tip burn/);
   assert.match(d.behind[1], /Completed: Defoliation/);
   assert.match(d.behind[2], /Still open from the week: EC review/);

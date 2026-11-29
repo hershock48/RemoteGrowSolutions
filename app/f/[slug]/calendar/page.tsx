@@ -12,6 +12,7 @@ import { requireFacility } from "@/lib/load";
 import { store } from "@/lib/store";
 import { addDays, fmtDayLong, fmtDayName, fmtShortDate, fmtStamp, isISODate, todayIn, weekdayShort } from "@/lib/dates";
 import { agendaDays, byDay, FIRST_DAY, firstParam, flowerDayParts, flowerDaysOn, flowerWeekParts, isLate, isRunItem, LAST_DAY, runsInRoomOrder, weekFrom } from "@/lib/calendar";
+import { namesRoom } from "@/lib/roomtag";
 import type { CalEvent, EventKind } from "@/lib/types";
 import { runErrText } from "@/lib/runs";
 
@@ -80,10 +81,13 @@ export default async function Calendar({ params, searchParams }: { params: Promi
   const roomName = (id?: string) => (id ? (rooms.find((r) => r.id === id)?.name ?? "") : "");
   // The room beside an item, unless the item already names it: a run writes
   // "Flower 01 planned harvest", and "Flower 01 planned harvest · Flower 01" reads as a mistake.
+  // Whole words only (lib/roomtag.ts), so room "1" still shows beside "Defoliation, day 21".
   const roomTag = (e: CalEvent) => {
     const name = roomName(e.roomId);
-    return name && !e.title.toLowerCase().includes(name.toLowerCase()) ? name : "";
+    return name && !namesRoom(e.title, name) ? name : "";
   };
+  // An open Call item that has happened: the consultant writes it up from here.
+  const writeUp = (e: CalEvent) => (viewer === "rgs" && e.kind === "call" && !e.doneAt && e.date <= today ? `${base}/notes/new?event=${e.id}` : undefined);
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   // The event being edited may sit outside the displayed week (the past-due
   // list links here too), so fall back to a lookup, scoped to this facility.
@@ -133,7 +137,7 @@ export default async function Calendar({ params, searchParams }: { params: Promi
           <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-miss">Past due</h2>
           <ul className="card mt-2 divide-y divide-line">
             {late.map((e) => (
-              <ItemRow key={e.id} e={e} slug={facility.slug} room={roomTag(e)} today={today} back={here} withDate />
+              <ItemRow key={e.id} e={e} slug={facility.slug} room={roomTag(e)} today={today} back={here} withDate writeUp={writeUp(e)} />
             ))}
           </ul>
         </section>
@@ -221,7 +225,7 @@ export default async function Calendar({ params, searchParams }: { params: Promi
                     <div className={`card mt-1.5 ${a.isToday ? "border-flare/60" : ""}`}>
                       <ul className="divide-y divide-line">
                         {a.items.map((e) => (
-                          <ItemRow key={e.id} e={e} slug={facility.slug} room={roomTag(e)} today={today} back={here} />
+                          <ItemRow key={e.id} e={e} slug={facility.slug} room={roomTag(e)} today={today} back={here} writeUp={writeUp(e)} />
                         ))}
                         {a.items.length === 0 && <li className="px-4 py-3 text-sm text-muted">Nothing scheduled today.</li>}
                       </ul>
@@ -424,7 +428,7 @@ function savedLine(saved: string | undefined, day: string, item: CalEvent | unde
  * line with its date, room and owner. Two lines, so a long name never
  * squeezes beside a badge on a narrow phone.
  */
-function ItemRow({ e, slug, room, today, back, withDate = false }: { e: CalEvent; slug: string; room: string; today: string; back: string; withDate?: boolean }) {
+function ItemRow({ e, slug, room, today, back, withDate = false, writeUp }: { e: CalEvent; slug: string; room: string; today: string; back: string; withDate?: boolean; writeUp?: string }) {
   const late = isLate(e, today);
   return (
     <li className="flex items-start gap-3 px-4 py-3">
@@ -454,6 +458,12 @@ function ItemRow({ e, slug, room, today, back, withDate = false }: { e: CalEvent
           {e.owner === "rgs" ? "Consultant" : "Grower"}
           {e.doneAt ? " · done" : ""}
         </p>
+        {/* A Call item that has happened: the consultant writes it up from here (reports cluster). */}
+        {writeUp && (
+          <Link href={writeUp} className="hit btn-small mt-2" aria-label={`Write it up: "${e.title}", ${fmtShortDate(e.date, today)}`}>
+            Write it up
+          </Link>
+        )}
       </div>
     </li>
   );

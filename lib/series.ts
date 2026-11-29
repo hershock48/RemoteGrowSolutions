@@ -4,9 +4,8 @@ import { addDays, diffDays, flowerDay, weekStart } from "./dates";
 import { closedByNextRun, isPhantomRun } from "./runs";
 
 /**
- * Readings into chart series, and the three overview figures (crop timeline,
- * check-in compliance, quarter KPIs). All pure; the pages call these and
- * draw.
+ * Readings into chart series, and the overview figures (crop timeline,
+ * quarter KPIs). All pure; the pages call these and draw.
  */
 
 /** The check-ins that belong to one run, oldest first, with a flower day on each. */
@@ -148,30 +147,6 @@ export function timeline(room: Room, cycle: Cycle, today: string): Timeline {
   const harvestOn = ownHarvest(cycle) ?? addDays(cycle.flipDate, total - 1);
   const over = Math.max(0, diffDays(harvestOn, today));
   return { day, total, frac: Math.max(0, Math.min(1, day / total)), harvestOn, over };
-}
-
-/* ------------------------------ compliance ------------------------------ */
-
-export const EXPECTED_PER_WEEK = 3;
-
-export type WeekDots = { weekOf: string; count: number; current: boolean };
-
-/**
- * The last `weeks` Monday-to-Sunday weeks ending with the current one, each
- * with how many check-ins the room sent. Three are expected; the dots fill
- * to the count and stop at three. The current week is marked so an empty
- * Monday morning does not read as a miss.
- */
-export function compliance(checkins: Checkin[], today: string, weeks = 4): WeekDots[] {
-  const thisMonday = weekStart(today);
-  const out: WeekDots[] = [];
-  for (let i = weeks - 1; i >= 0; i--) {
-    const weekOf = addDays(thisMonday, -7 * i);
-    const end = addDays(weekOf, 6);
-    const count = checkins.filter((c) => c.day >= weekOf && c.day <= end).length;
-    out.push({ weekOf, count, current: i === 0 });
-  }
-  return out;
 }
 
 /* ------------------------------ quarter KPIs ------------------------------ */

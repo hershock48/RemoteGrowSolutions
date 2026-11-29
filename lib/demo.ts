@@ -1,5 +1,5 @@
 import { hashPasscode, newSalt } from "./passcode";
-import { addDays, flowerDay, weekStart } from "./dates";
+import { addDays, flowerDay, fmtDayName, weekStart } from "./dates";
 import { buildSchedule } from "./schedule";
 import { runoffFromZones, tickKey } from "./tasks";
 import { vpdKpa } from "./vpd";
@@ -233,7 +233,10 @@ export async function seedDemo(q: Querier, today: string): Promise<string> {
       if (i === 2 && back === 0) continue; // Flower 03 has not started today.
       const fd = flowerDay(cycle.flipDate, day);
       if (fd === null) continue;
-      const late = fd > 45;
+      // Flower 01 carries late-flower setpoints, so its readings turn late
+      // from day 36: the weeks a report covers then read inside them, as
+      // the report's note says. The other rooms never reach day 46 here.
+      const late = i === 0 ? fd > 35 : fd > 45;
       const partial = i === 1 && back === 0; // Flower 02 today: environment in, two of four zones read.
       const ecDrift = i === 1 ? (21 - back) * 0.06 : 0;
       const feedEc = late ? 2.6 : 3.0;
@@ -254,7 +257,9 @@ export async function seedDemo(q: Querier, today: string): Promise<string> {
         day,
         dayOfFlower: fd,
         tempF: rnd(77, 81),
-        rh: late ? rnd(50, 57, 0) : rnd(56, 63, 0),
+        // Inside each room's VPD setpoint at any of these temperatures, so the
+        // demo raises no stray VPD flag on the days it is loaded.
+        rh: late ? rnd(51, 57, 0) : rnd(59, 63, 0),
         ppfd: rnd(900, 1000, 0),
         co2: rnd(1050, 1250, 0),
         feedEc,
@@ -337,17 +342,21 @@ export async function seedDemo(q: Querier, today: string): Promise<string> {
   }
 
   // Weekly calls, past and future; one past-due task; a transplant; a review.
+  // The two items from last week's call carry its id, as a delivered call's do.
   const thisMonday = weekStart(today);
+  const lastCallId = idOf("call");
+  const fromCall = new Map<string, string>();
   for (let w = -3; w <= 2; w++) events.push({ date: addDays(thisMonday, w * 7 + 3), title: "Weekly consultation", kind: "call", owner: "rgs", source: "auto", done: w < 0 });
-  events.push({ date: addDays(today, -4), title: "Verify emitter delivery rates with a cup test", kind: "task", owner: "client", source: "call", roomId: rooms[1].id });
+  events.push({ date: addDays(today, -4), title: "Verify emitter delivery rates with a cup test", kind: "task", owner: "client", source: "call", callId: lastCallId, roomId: rooms[1].id });
   events.push({ date: addDays(today, 5), title: "Transplant Permanent Marker clones to veg", kind: "transplant", owner: "client", source: "manual", roomId: rooms[4].id });
-  events.push({ date: addDays(today, 2), title: "Review Flower 02 substrate EC trend", kind: "review", owner: "rgs", source: "call", roomId: rooms[1].id });
+  events.push({ date: addDays(today, 2), title: "Review Flower 02 substrate EC trend", kind: "review", owner: "rgs", source: "call", callId: lastCallId, roomId: rooms[1].id });
   for (const e of events) {
     const row: CalEvent = {
       id: idOf("ev"),
       facilityId: facility.id,
       roomId: e.roomId,
       cycleId: e.cycleId,
+      callId: e.callId,
       date: e.date,
       title: e.title,
       kind: e.kind,
@@ -359,6 +368,7 @@ export async function seedDemo(q: Querier, today: string): Promise<string> {
       createdAt: now - 20 * DAY,
     };
     await q.query(`INSERT INTO events (id, facility_id, date, data) VALUES ($1, $2, $3, $4::jsonb)`, [row.id, row.facilityId, row.date, j(row)]);
+    if (e.callId) fromCall.set(e.title, row.id);
   }
 
   // This week's hand ticks. Past weekdays are done for the three rooms that
@@ -433,7 +443,7 @@ export async function seedDemo(q: Querier, today: string): Promise<string> {
   // Last week's call, written up.
   const lastCall = addDays(thisMonday, -4);
   const note: CallNote = {
-    id: idOf("call"),
+    id: lastCallId,
     facilityId: facility.id,
     heldOn: lastCall,
     weekOf: weekStart(lastCall),
@@ -442,9 +452,9 @@ export async function seedDemo(q: Querier, today: string): Promise<string> {
     client:
       "Flower 02 is running higher runoff EC each week while the feed has stayed at 3.0. Before changing the recipe, confirm the emitters are delivering what the label says (cup test on six plants, two minutes each) and get the shot count back to eight every day. We will read it again next week. Flower 01 is on schedule into its fade. Flower 04 looks clean at day 7. The mother room needs humidity control before the next round of cuts.",
     actions: [
-      { text: "Verify emitter delivery rates with a cup test", owner: "client", due: addDays(today, -4) },
-      { text: "Restore eight shots a day on Flower 02", owner: "client" },
-      { text: "Review Flower 02 substrate EC trend", owner: "rgs", due: addDays(today, 2) },
+      { text: "Verify emitter delivery rates with a cup test", owner: "client", due: addDays(today, -4), eventId: fromCall.get("Verify emitter delivery rates with a cup test") },
+      { text: "Restore eight shots a day on Flower 02", owner: "client", roomId: rooms[1].id },
+      { text: "Review Flower 02 substrate EC trend", owner: "rgs", due: addDays(today, 2), roomId: rooms[1].id, eventId: fromCall.get("Review Flower 02 substrate EC trend") },
     ],
     approvedAt: Date.parse(`${lastCall}T22:00:00Z`),
     createdAt: Date.parse(`${lastCall}T21:00:00Z`),
@@ -462,14 +472,17 @@ export async function seedDemo(q: Querier, today: string): Promise<string> {
   const flags = rooms.flatMap((room) =>
     evaluateRoom({ room, cycle: cycles.find((c) => c.roomId === room.id) ?? null, checkins: recent.filter((c) => c.roomId === room.id).slice(0, 4), events: [], today: weekEnd })
   );
-  const draft = draftReport({ weekOf, rooms, cycles, checkins: inWeek, events: evWeek, upcoming: evNext, flags });
+  const draft = draftReport({ weekOf, rooms, cycles, checkins: inWeek, events: evWeek, upcoming: evNext, flags, calls: [note] });
+  // The note says what the exceptions say. Flower 04 goes quiet six days
+  // before the demo is loaded, which falls inside this week on some days.
+  const quiet = flags.find((f) => f.roomName === "Flower 04" && f.severity === "missing");
   const report: Report = {
     id: idOf("rep"),
     facilityId: facility.id,
     weekOf,
     status: "approved",
     ...draft,
-    note: "A steady week except Flower 02, where runoff EC is drifting up while the feed has not moved. The two actions below settle whether that is delivery or recipe. Everything else is on schedule.",
+    note: `A steady week except Flower 02, where runoff EC is drifting up while the feed has not moved. The cup test and the eight shots a day below will settle whether that is delivery or recipe.${quiet?.day ? ` Flower 04 has had no entry since ${fmtDayName(quiet.day)}, and entries are due every weekday.` : ""} Everything else is on schedule.`,
     approvedAt: Date.parse(`${addDays(weekEnd, 1)}T15:00:00Z`),
     createdAt: Date.parse(`${addDays(weekEnd, 1)}T14:00:00Z`),
   };

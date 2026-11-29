@@ -435,6 +435,8 @@ button[data-armed="true"]:hover {
    footer is a fixed element, which prints on each page. */
 @media print {
   @page { margin: 16mm 14mm 20mm; }
+  /* A dark colour scheme darkens the page margins and form controls on paper. */
+  :root { color-scheme: light; }
   html, body { background: #fff !important; color: #2b1e16 !important; }
   body { background-image: none !important; }
   .print-sheet { color: #2b1e16; }
