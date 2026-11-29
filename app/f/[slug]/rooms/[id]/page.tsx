@@ -14,8 +14,12 @@ import KeepTyped from "@/components/KeepTyped";
 import OnceToken from "@/components/OnceToken";
 import SubmitButton from "@/components/SubmitButton";
 import { TodayList, WeekGrid } from "@/components/TaskList";
+import ConfirmButton from "@/components/ConfirmButton";
 import Notice from "@/components/Notice";
 import { BoxError, RunDate } from "@/components/RunFields";
+import SectionNav from "@/components/SectionNav";
+import StatusMark from "@/components/StatusMark";
+import { changeLine, changeWords } from "@/lib/roomform";
 import { deleteEvent, endCycle, saveEvent, startCycle, toggleEvent, uploadSeries } from "@/app/f/actions";
 import { loadBoard } from "@/lib/board";
 import { FIRST_DAY, firstParam, LAST_DAY, laterOnRoom } from "@/lib/calendar";
@@ -32,7 +36,15 @@ import { vpdKpa } from "@/lib/vpd";
 import type { Series } from "@/lib/chart";
 import type { CalEvent, Phase, Range } from "@/lib/types";
 
-export const metadata: Metadata = { title: "Room" };
+// Named for the room and the facility, behind the same door and the same
+// checks as the page, so a name never reaches a visitor the page turns away.
+export async function generateMetadata({ params }: { params: Promise<{ slug: string; id: string }> }): Promise<Metadata> {
+  const { slug, id } = await params;
+  const { facility } = await requireFacility(slug);
+  const room = await store.room(id);
+  if (!room || room.facilityId !== facility.id) notFound();
+  return { title: `${room.name} · ${facility.name}` };
+}
 
 /**
  * One room, the same on both sides, in the order Jake reads it (2026-11-16):
@@ -52,6 +64,8 @@ const MESSAGES: Record<string, string> = {
   cleared: "Everything was cleared, so that day has no entry now.",
   export: "Export added. It is drawn above, under irrigation or environment.",
   "export-removed": "Export removed.",
+  room: "The room profile is saved.",
+  added: "Room added.",
   "1": "Saved.",
 };
 const ERRORS: Record<string, string> = {
@@ -143,6 +157,17 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
     },
   ];
   const co2: Series[] = [{ name: "CO₂ ppm", slot: "fourth", band: jt.co2, dots: true, minSpan: MIN_SPAN.co2, points: rs.filter((r) => r.c.co2 !== undefined).map((r) => ({ x: r.day, y: r.c.co2! })) }];
+  // The run's latest values of a reading, oldest first: the line under its
+  // ring (RC10). Only while a run is on, as the rings speak for the room now.
+  const trend = (pick: (c: (typeof rs)[number]["c"]) => number | undefined) =>
+    cycle
+      ? rs
+          .map((r) => pick(r.c))
+          .filter((v): v is number => v !== undefined && Number.isFinite(v))
+          .slice(-14)
+      : undefined;
+  // The entry log marks readings against today's targets for the run that is on only.
+  const inThisRun = new Set(cycle ? rs.map((r) => r.c.id) : []);
   // The rings read this run only, each reading with its own day (lib/now.ts).
   const now = nowOf(currentRun(room, cycle, checkins), today);
   const from = (r?: Reading) => (!r ? undefined : !r.current ? `${fmtShortDate(r.day, today)}, ${daysAgo(r.day, today)}` : r.day !== now.day ? fmtShortDate(r.day, today) : undefined);
@@ -269,45 +294,41 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         </ol>
       )}
 
-      <nav aria-label="On this page" className="mt-5 flex flex-wrap gap-x-5 gap-y-1 border-b border-line text-[12px] font-semibold uppercase tracking-[0.1em] text-muted">
-        {[
+      <SectionNav
+        links={[
           ["#tasks", "Tasks"],
           ["#irrigation", "Irrigation"],
           ["#environment", "Environment"],
           ["#videos", "Videos"],
           ["#entries", "Entries"],
           ["#run", "Run"],
-        ].map(([href, label]) => (
-          <a key={href} href={href} className="py-2.5 hover:text-bone">
-            {label}
-          </a>
-        ))}
-      </nav>
+        ]}
+      />
 
       {sp.saved && store.backend === "pglite-memory" && (
         <p className="warn-band mt-6" role="status">
           This is the demo, which has no database. What you just saved may not appear below. On a site with its database attached, it shows at once.
         </p>
       )}
-      {sp.saved && !WHERE[sp.saved] && !RUN_SAVED.has(sp.saved) && <Note text={MESSAGES[sp.saved] ?? "Saved."} />}
+      {sp.saved && !WHERE[sp.saved] && !RUN_SAVED.has(sp.saved) && <Notice className="mt-3">{MESSAGES[sp.saved] ?? "Saved."}</Notice>}
 
       {/* ── Latest readings, as rings ── */}
       <section aria-label="Latest readings" className="card mt-6 p-4 sm:p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <p className="eyebrow">Latest readings</p>
+          <h2 className="eyebrow">Latest readings</h2>
           <span className="text-xs text-muted">
             {now.day ? `Newest entry ${fmtShortDate(now.day, today)}` : room.kind !== "flower" ? "Nothing entered yet" : !cycle ? "No run on, so no current readings" : "Nothing entered in this run yet"}. Green is inside the setpoint, yellow is outside it, grey with a date is too old to count.
           </span>
         </div>
         <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-4 xl:grid-cols-8">
-          <Gauge label="Temp" unit="°F" {...ring(now.tempF)} range={t.tempF} />
-          <Gauge label="RH" unit="%" {...ring(now.rh)} range={t.rh} />
-          <Gauge label="VPD" unit="kPa" {...ring(now.vpd)} range={t.vpd} digits={2} />
-          <Gauge label="CO₂" unit="ppm" {...ring(now.co2)} range={t.co2} />
-          <Gauge label="Substrate WC" unit="%" {...ring(now.substrateWc)} />
-          <Gauge label="Substrate EC" unit="mS/cm" {...ring(now.substrateEc)} />
-          <Gauge label="Runoff EC" unit="mS/cm" {...ring(now.runoffEc)} ceiling={t.runoffEcMax} />
-          <Gauge label="Runoff" unit="%" {...ring(now.runoffPct)} range={t.runoffPct} digits={1} />
+          <Gauge label="Temp" unit="°F" {...ring(now.tempF)} range={t.tempF} trend={trend((c) => c.tempF)} href="#chart-temp" />
+          <Gauge label="RH" unit="%" {...ring(now.rh)} range={t.rh} trend={trend((c) => c.rh)} href="#chart-rh" />
+          <Gauge label="VPD" unit="kPa" {...ring(now.vpd)} range={t.vpd} digits={2} trend={trend((c) => vpdKpa(c.tempF, c.rh))} href="#chart-vpd" />
+          <Gauge label="CO₂" unit="ppm" {...ring(now.co2)} range={t.co2} trend={trend((c) => c.co2)} href="#chart-co2" />
+          <Gauge label="Substrate WC" unit="%" {...ring(now.substrateWc)} trend={trend((c) => c.substrateWc)} href={substrate.length ? "#chart-substrate" : undefined} />
+          <Gauge label="Substrate EC" unit="mS/cm" {...ring(now.substrateEc)} trend={trend((c) => c.substrateEc)} href={substrate.length ? "#chart-substrate" : undefined} />
+          <Gauge label="Runoff EC" unit="mS/cm" {...ring(now.runoffEc)} ceiling={t.runoffEcMax} trend={trend((c) => c.runoffEc)} href="#chart-ec" />
+          <Gauge label="Runoff" unit="%" {...ring(now.runoffPct)} range={t.runoffPct} digits={1} trend={trend((c) => c.runoffPct)} href="#chart-runoff" />
         </div>
       </section>
 
@@ -319,7 +340,8 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
             <ul className="mt-3 space-y-0.5 border-t border-line pt-3 text-sm text-muted">
               {flags.map((f, i) => (
                 <li key={`${f.code}-${i}`} className="flex items-start gap-2">
-                  <span className={`dot mt-[7px] ${f.severity === "missing" ? "dot-miss" : "dot-warn"}`} aria-hidden="true" />
+                  {/* The words say what is wrong; the mark's shape says missing or outside, apart from its colour. */}
+                  <StatusMark tone={f.severity === "missing" ? "miss" : "warn"} label="" className="mt-1" />
                   {f.text}
                 </li>
               ))}
@@ -328,7 +350,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         </div>
         <div className="card p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <p className="eyebrow">Room profile</p>
+            <h2 className="eyebrow">Room profile</h2>
             <Link href={`${here}/edit`} className="py-1 text-xs font-semibold text-flare hover:underline">
               Edit the room profile
             </Link>
@@ -370,6 +392,28 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
             <dt className="text-muted">Sensors</dt>
             <dd className="text-bone">{room.sensorPlatform || "Not recorded"}</dd>
           </dl>
+          {/* Who last moved the setpoints, the kind or the archive box, and how:
+              each can turn flags off, so the consultant sees it here (RX08).
+              Older rooms have no record. */}
+          {room.targetChanges?.length ? (
+            <div className="mt-3 border-t border-line pt-3 text-sm text-bone">
+              <p>
+                {changeLine(room.targetChanges[0], facility.timezone, today)}: {changeWords(room.targetChanges[0])}.
+              </p>
+              {room.targetChanges.length > 1 && (
+                <details className="mt-1 text-xs text-muted">
+                  <summary className="cursor-pointer py-1 font-semibold text-flare">Earlier changes</summary>
+                  <ul className="mt-1 space-y-1">
+                    {room.targetChanges.slice(1).map((c) => (
+                      <li key={c.at}>
+                        {changeLine(c, facility.timezone, today)}: {changeWords(c)}.
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+          ) : null}
         </div>
       </section>
 
@@ -379,13 +423,13 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           <h2 className="text-2xl text-bone">Tasks</h2>
           {tasksToday && (
             <span className="flex items-center gap-2 text-sm text-muted">
-              <span className={`dot ${tasksToday.done === tasksToday.total ? "dot-ok" : "dot-warn"}`} aria-hidden="true" />
+              <StatusMark tone={tasksToday.done === tasksToday.total ? "ok" : "warn"} label="" />
               {tasksToday.done}/{tasksToday.total} today
             </span>
           )}
         </div>
-        {sp.saved && WHERE[sp.saved] === "tasks" && <Note text={sp.saved === "checkin" && isISODate(sp.day) && sp.day < today ? `Saved the entry for ${fmtDayName(sp.day, today)}.` : MESSAGES[sp.saved]} />}
-        {sp.err && WHERE[sp.err] === "tasks" && <Note text={ERRORS[sp.err]} bad />}
+        {sp.saved && WHERE[sp.saved] === "tasks" && <Notice className="mt-3">{sp.saved === "checkin" && isISODate(sp.day) && sp.day < today ? `Saved the entry for ${fmtDayName(sp.day, today)}.` : MESSAGES[sp.saved]}</Notice>}
+        {sp.err && WHERE[sp.err] === "tasks" && <Notice tone="error" className="mt-3">{ERRORS[sp.err]}</Notice>}
         {rb ? (
           <div className="mt-4 grid gap-6 lg:grid-cols-[1fr_1.1fr]">
             <div className="card min-w-0 p-4 sm:p-5">
@@ -449,7 +493,10 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
                       ✓
                     </button>
                   </form>
-                  <span className={`w-16 shrink-0 text-sm ${late ? "font-semibold text-miss" : "text-muted"}`}>{fmtDay(e.date)}</span>
+                  <span className={`flex w-20 shrink-0 items-center gap-1 text-sm ${late ? "font-semibold text-miss" : "text-muted"}`}>
+                    {late && <StatusMark tone="miss" size={10} label="Past due," />}
+                    {fmtDay(e.date)}
+                  </span>
                   <span className={`min-w-0 flex-1 ${e.doneAt ? "text-muted" : "text-bone"}`}>
                     {e.title}
                     <span className="ml-2 text-xs text-muted">{e.owner === "rgs" ? "consultant" : "grower"}</span>
@@ -458,21 +505,23 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
                     <input type="hidden" name="slug" value={facility.slug} />
                     <input type="hidden" name="id" value={e.id} />
                     <input type="hidden" name="back" value={`${here}#tasks`} />
-                    <button type="submit" className="py-1 text-xs font-semibold text-muted hover:text-miss" aria-label={`Remove "${e.title}"`}>
+                    {/* Removing is for good, so it takes a second press. */}
+                    <ConfirmButton className="py-1 text-xs font-semibold text-muted hover:text-miss" confirmText="Press again" aria-label={`Remove "${e.title}"`}>
                       Remove
-                    </button>
+                    </ConfirmButton>
                   </form>
                 </li>
               );
             })}
           </ul>
           <details className="mt-2 border-t border-line pt-3">
-            <summary className="cursor-pointer text-sm font-semibold text-flare">Schedule something for this room</summary>
+            <summary className="cursor-pointer py-1 text-sm font-semibold text-flare">Schedule something for this room</summary>
             <form action={saveEvent} className="mt-3 grid gap-3 sm:grid-cols-[1fr_170px_150px_auto] sm:items-end">
               <input type="hidden" name="slug" value={facility.slug} />
               <input type="hidden" name="roomId" value={room.id} />
               <input type="hidden" name="back" value={`${here}#tasks`} />
               <input type="hidden" name="kind" value="task" />
+              <OnceToken />
               <div>
                 <label className="label" htmlFor="ev-title">
                   What
@@ -494,9 +543,9 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
                   <option value="rgs">Consultant</option>
                 </select>
               </div>
-              <button type="submit" className="btn-ghost">
+              <SubmitButton className="btn-ghost" pendingText="Adding…">
                 Add
-              </button>
+              </SubmitButton>
             </form>
           </details>
         </div>
@@ -514,7 +563,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         {judged !== room && <p className="mt-6 text-xs text-muted">The charts below are the last run's, against the targets the room had when that run ended.</p>}
 
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
-          <div className="card min-w-0 p-4 sm:p-5 lg:col-span-2">
+          <div id="chart-ec" className="card min-w-0 scroll-mt-28 p-4 sm:p-5 lg:col-span-2">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
               <h3 className="text-lg text-bone">
                 Feed against runoff EC
@@ -534,7 +583,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
               </p>
             )}
           </div>
-          <div className="card min-w-0 p-4 sm:p-5">
+          <div id="chart-runoff" className="card min-w-0 scroll-mt-28 p-4 sm:p-5">
             <h3 className="text-lg text-bone">Runoff %</h3>
             <p className="text-xs text-muted">Target {jt.runoffPct[0]} to {jt.runoffPct[1]}</p>
             <div className="mt-2">
@@ -577,7 +626,10 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
                     <tr key={`${z.zone}-${z.source}-${z.n}`}>
                       <td className="font-semibold">Zone {z.zone}</td>
                       <td className="text-muted">{z.source === "row" ? "Whole row" : `Plant ${z.n === 1 ? "A" : "B"}`}</td>
-                      <td className={z.ec !== undefined && t.runoffEcMax !== undefined && z.ec > t.runoffEcMax ? "font-semibold text-warn" : ""}>{z.ec ?? (z.ml === 0 ? "N/A" : "")}</td>
+                      <td className={z.ec !== undefined && t.runoffEcMax !== undefined && z.ec > t.runoffEcMax ? "font-semibold !text-warn" : ""}>
+                        {z.ec !== undefined && t.runoffEcMax !== undefined && z.ec > t.runoffEcMax && <StatusMark tone="warn" size={10} label="Above the ceiling:" className="mr-1" />}
+                        {z.ec ?? (z.ml === 0 ? "N/A" : "")}
+                      </td>
                       <td>{z.ph ?? (z.ml === 0 ? "N/A" : "")}</td>
                       <td>{z.ml ?? ""}</td>
                     </tr>
@@ -588,7 +640,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           ) : (
             <p className="mt-2 text-sm text-muted">
               No zone reads yet. This room has {zoneCount} feed zone{zoneCount === 1 ? "" : "s"}; each gets two plants, or a whole-row collection.{" "}
-              <Link href={`${base}/guide`} className="font-semibold text-flare hover:underline">
+              <Link href={`${base}/guide`} className="hit font-semibold text-flare hover:underline">
                 How to take a runoff read
               </Link>
             </p>
@@ -617,8 +669,8 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           )}
         </div>
 
-        {substrate.map((s) => (
-          <div key={s.id} className="card mt-6 p-4 sm:p-5">
+        {substrate.map((s, i) => (
+          <div key={s.id} id={i === 0 ? "chart-substrate" : undefined} className="card mt-6 scroll-mt-28 p-4 sm:p-5">
             <h3 className="text-lg text-bone">Substrate sensors</h3>
             <div className="mt-1">
               <SeriesCharts series={s} flipDate={inRun.has(s.id) ? charted?.flipDate : undefined} endDay={chartedEnd} slug={facility.slug} timezone={facility.timezone} today={today} pick={sp.sensor} back={`${here}#graphs`} schedule={room.schedule} />
@@ -639,12 +691,12 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         </p>
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           {[
-            { title: "Temperature °F", series: tempSeries(rs, judged), label: `Temperature for ${room.name}` },
-            { title: "RH %", series: rhSeries(rs, judged), label: `Relative humidity for ${room.name}` },
-            { title: "VPD kPa", series: vpd, label: `Vapour pressure deficit for ${room.name}` },
-            { title: "CO₂ ppm", series: co2, label: `Carbon dioxide for ${room.name}` },
+            { id: "chart-temp", title: "Temperature °F", series: tempSeries(rs, judged), label: `Temperature for ${room.name}` },
+            { id: "chart-rh", title: "RH %", series: rhSeries(rs, judged), label: `Relative humidity for ${room.name}` },
+            { id: "chart-vpd", title: "VPD kPa", series: vpd, label: `Vapour pressure deficit for ${room.name}` },
+            { id: "chart-co2", title: "CO₂ ppm", series: co2, label: `Carbon dioxide for ${room.name}` },
           ].map((c) => (
-            <div key={c.title} className="card min-w-0 p-4">
+            <div key={c.title} id={c.id} className="card min-w-0 scroll-mt-28 p-4">
               <h3 className="text-sm font-semibold text-bone">{c.title}</h3>
               <div className="mt-2">
                 <LineChart series={c.series} width={400} height={210} marker={day ?? undefined} ariaLabel={c.label} />
@@ -665,8 +717,8 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
       {/* ── Sensor exports ── */}
       <section id="graphs" className="card mt-10 scroll-mt-28 p-4 sm:p-5">
         <h2 className="text-lg text-bone">Add a sensor graph</h2>
-        {sp.saved && WHERE[sp.saved] === "graphs" && <Note text={MESSAGES[sp.saved]} />}
-        {sp.err && WHERE[sp.err] === "graphs" && <Note text={ERRORS[sp.err]} bad />}
+        {sp.saved && WHERE[sp.saved] === "graphs" && <Notice className="mt-3">{MESSAGES[sp.saved]}</Notice>}
+        {sp.err && WHERE[sp.err] === "graphs" && <Notice tone="error" className="mt-3">{ERRORS[sp.err]}</Notice>}
         <p className="mt-1 max-w-3xl text-sm text-muted">
           Export the room from {platform || "Aroya, Growlink or TrolMaster"} as a CSV and upload it. Water content, substrate EC, temperature, RH, VPD and CO₂ columns are read by their headers and drawn above, under irrigation or environment. Readings from an earlier run are drawn on that run&apos;s page.
         </p>
@@ -719,7 +771,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
             {charted && (
               <>
                 {" "}
-                <Link href={`${runHref(charted.id)}#entries`} className="font-semibold text-flare hover:underline">
+                <Link href={`${runHref(charted.id)}#entries`} className="hit font-semibold text-flare hover:underline">
                   Every entry of {charted.status === "harvested" ? "the last run" : "this run"}
                 </Link>
               </>
@@ -727,7 +779,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           </span>
         </div>
         <div className="mt-3">
-          <EntryLog checkins={listed} timezone={facility.timezone} editBase={entryHref} moreHref={charted ? `${runHref(charted.id)}#entries` : undefined} />
+          <EntryLog checkins={listed} timezone={facility.timezone} editBase={entryHref} moreHref={charted ? `${runHref(charted.id)}#entries` : undefined} targets={cycle ? t : undefined} judge={(c) => inThisRun.has(c.id)} />
           {heldBack > 0 && (
             <p className="mt-3 text-xs text-muted">
               Entries from earlier runs are kept with their run.{" "}
@@ -742,7 +794,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
       {/* ── The run ── */}
       <section id="run" className="mt-12 grid scroll-mt-28 gap-6 lg:grid-cols-2">
         <div className="card p-5">
-          <p className="eyebrow">Current run</p>
+          <h2 className="eyebrow">Current run</h2>
           {savedText && (
             <Notice tone="ok" className="mt-3">
               {savedText}
@@ -839,7 +891,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         </div>
 
         <div className="card p-5">
-          <p className="eyebrow">Past runs</p>
+          <h2 className="eyebrow">Past runs</h2>
           {past.length === 0 && <p className="mt-2 text-sm text-muted">None recorded yet.</p>}
           {past.length > 0 && <p className="mt-1 text-xs text-muted">Open one for its charts, videos, runoff sheets and every entry.</p>}
           <ul className="mt-2 space-y-2 text-sm">
@@ -870,17 +922,5 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         </div>
       </section>
     </Shell>
-  );
-}
-
-function Note({ text, bad = false }: { text: string; bad?: boolean }) {
-  return bad ? (
-    <p className="error mt-3" role="alert">
-      {text}
-    </p>
-  ) : (
-    <p className="mt-3 rounded-lg border border-ok/50 bg-ink-panel px-4 py-3 text-sm text-bone" role="status">
-      {text}
-    </p>
   );
 }

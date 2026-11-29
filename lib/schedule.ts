@@ -51,7 +51,7 @@ export function isLit(s: Schedule | undefined, nowMin: number): boolean | undefi
 export type ShotEvent = {
   phase: "P1" | "P2";
   n: number;
-  /** Minutes after lights on. */
+  /** Minutes after lights on. Below zero for a shot before lights on. */
   rel: number;
   on: string;
   off: string;
@@ -91,11 +91,19 @@ export function buildSchedule(s: Schedule | undefined, emittersPerPlant: number,
     const start = parseHHMM(p.start)!;
     const each = shotMl(emittersPerPlant, emitterGph, p.shotMin);
     const shots = Math.min(60, Math.floor(p.shots));
-    if (((start - on + DAY * 4) % DAY) + (shots - 1) * p.everyMin + p.shotMin > DAY) warnings.push(`${name} runs past a full day from lights on, so its late shots wrap round to the start. Use fewer shots or bring them closer together.`);
+    // Minutes from lights on to the first shot. A start in the dark that is
+    // nearer the next lights on than the last lights off comes BEFORE lights
+    // on: a P1 at 05:30 for lights at 06:00 is the day's first shot, not its
+    // last, and it is said so (RL25).
+    let from = (start - on + DAY) % DAY;
+    if (photoperiodMin !== null && from > photoperiodMin && DAY - from < from - photoperiodMin) from -= DAY;
+    if (from < 0) warnings.push(`${name} starts ${-from} minute${from === -1 ? "" : "s"} before lights on.`);
+    if (from + (shots - 1) * p.everyMin + p.shotMin > DAY) warnings.push(`${name} runs past a full day from lights on, so its late shots wrap round to the start. Use fewer shots or bring them closer together.`);
     if (shots > 1 && p.everyMin < p.shotMin) warnings.push(`${name} shots are ${p.everyMin} minutes apart but run ${p.shotMin}, so they overlap.`);
     for (let i = 0; i < shots; i++) {
       const at = start + i * p.everyMin;
-      events.push({ phase: name, n: i + 1, rel: (at - on + DAY * 4) % DAY, on: fmtClock(at), off: fmtClock(at + p.shotMin), ml: each, cumMl: 0 });
+      const rel = from + i * p.everyMin;
+      events.push({ phase: name, n: i + 1, rel: rel >= DAY ? rel % DAY : rel, on: fmtClock(at), off: fmtClock(at + p.shotMin), ml: each, cumMl: 0 });
     }
     totals[name] = { shots, shotMl: each, totalMl: each * shots, first: fmtClock(start), lastOff: fmtClock(start + (shots - 1) * p.everyMin + p.shotMin) };
   }

@@ -57,6 +57,37 @@ export function readCopy(raw: string | null | undefined, now: number): Copy | nu
   };
 }
 
+/**
+ * Two values of one box read the same: the same text once trimmed, or the
+ * same number ("2.2" and "2.20"). The room form's check for a save made
+ * while it was open (lib/roomform) reads boxes this way too, so the browser
+ * and the server agree on which boxes a person typed in.
+ */
+export function readsSame(a: string | undefined, b: string | undefined): boolean {
+  const x = (a ?? "").trim();
+  const y = (b ?? "").trim();
+  if (x === y) return true;
+  if (x === "" || y === "") return false;
+  const nx = Number(x);
+  const ny = Number(y);
+  return Number.isFinite(nx) && Number.isFinite(ny) && nx === ny;
+}
+
+/**
+ * The boxes of `now` that read differently from what the page drew, for a
+ * KeepTyped with `typedOnly`. A copy of only these, put back into a form
+ * drawn from a newer save, changes what this person typed and leaves the
+ * other save's values in every other box.
+ */
+export function typedBoxes(drawn: Fields, now: Fields): Fields {
+  const out: Fields = {};
+  for (const [name, values] of Object.entries(now)) {
+    const was = drawn[name] ?? [];
+    if (values.length !== was.length || values.some((v, i) => !readsSame(v, was[i]))) out[name] = values;
+  }
+  return out;
+}
+
 /** True when putting the copy back would change nothing on screen. A box the form no longer has is skipped. */
 export function sameAs(copy: Fields, form: Fields): boolean {
   for (const [name, values] of Object.entries(copy)) {

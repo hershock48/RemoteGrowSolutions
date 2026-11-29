@@ -1,4 +1,4 @@
-import type { CalEvent, Checkin, Cycle, Room } from "./types";
+import type { CalEvent, Checkin, Cycle, Room, Targets } from "./types";
 import type { Tone } from "./status";
 import { addDays, diffDays, flowerDay, fmtDay, fmtDayName, weekdayShort } from "./dates";
 import { inWindow, isCurrent, isWeekday, READING_WINDOW_DAYS, runEntries, runStart, type Now } from "./now";
@@ -366,3 +366,20 @@ export function dayOf(cycle: Cycle | null, day: string): number | undefined {
 
 /** Severity order for sorting a mixed list: missing first, then attention, then info. */
 export const SEVERITY_RANK: Record<Severity, number> = { missing: 0, attention: 1, info: 2 };
+
+/**
+ * Where one reading stands against a room's targets, by the same rules
+ * evaluateRoom flags with: a range is inclusive at both ends, runoff EC is
+ * judged against its ceiling only, and VPD is the entry's own temperature
+ * and RH worked out (vpdKpa). Undefined: inside, or nothing to judge it by.
+ * The entry log marks a value with this, so it and the flags never disagree.
+ */
+export type Judged = "tempF" | "rh" | "vpd" | "co2" | "ppfd" | "feedEc" | "runoffEc" | "runoffPct";
+
+export function outside(k: Judged, v: number | undefined, t: Targets): "above" | "below" | undefined {
+  if (v === undefined || !Number.isFinite(v)) return undefined;
+  if (k === "runoffEc") return t.runoffEcMax !== undefined && v > t.runoffEcMax ? "above" : undefined;
+  const r = t[k];
+  if (!r) return undefined;
+  return v < r[0] ? "below" : v > r[1] ? "above" : undefined;
+}

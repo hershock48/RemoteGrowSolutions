@@ -8,7 +8,7 @@ import { int, num, q, safePath, SLUG, slugify, str } from "@/lib/forms";
 import { parseActions, planCallSync } from "@/lib/calls";
 import { liveLink } from "@/lib/livelink";
 import { irrigation } from "@/lib/irrigation";
-import { buildSchedule, parseHHMM } from "@/lib/schedule";
+import { buildSchedule } from "@/lib/schedule";
 import { DEFAULT_TASKS, periodFor, runoffFromZones, tickKey } from "@/lib/tasks";
 import { inCalendarYears, isRunItem, mergeEvent } from "@/lib/calendar";
 import { once } from "@/lib/once";
@@ -18,12 +18,13 @@ import { draftReport, draftWeekFor, reportLines, sameWords } from "@/lib/report"
 import { dayOf } from "@/lib/rules";
 import { checkRun, holdsNothing, overlapping, refile, reopenable, sameDays, type RunErr } from "@/lib/runs";
 import { exportsForRoom, exportsOfRun, runReadings } from "@/lib/series";
-import { DEFAULT_TARGETS, EQUIPMENT_CATEGORIES, SERVICE_LEVELS, SITE } from "@/lib/site";
+import { EQUIPMENT_CATEGORIES, SERVICE_LEVELS, SITE } from "@/lib/site";
 import { open, seal, secretsReady } from "@/lib/secret";
 import { newId, store } from "@/lib/store";
 import { videoPrefix } from "@/lib/video";
 import { checkAroyaKey } from "@/lib/vendors";
-import type { CalEvent, CallNote, Checkin, Cycle, EventKind, Facility, Phase, Readiness, Report, ReportText, Room, RoomKind, Schedule, SensorConnection, TaskAuto, TaskTemplate, Targets, ZoneRead } from "@/lib/types";
+import { formValues, postedValues, readNumbers, readSchedule, readTargets, roomChanges, staleParts, targetChanges } from "@/lib/roomform";
+import type { CalEvent, CallNote, Checkin, Cycle, EventKind, Facility, Readiness, Report, ReportText, Room, RoomKind, SensorConnection, TaskAuto, TaskTemplate, ZoneRead } from "@/lib/types";
 
 /**
  * Every write behind the facility door. Each action loads the facility by
@@ -51,81 +52,64 @@ async function gateAdmin(slug: string) {
 }
 
 const bad = (n: number | undefined) => n !== undefined && Number.isNaN(n);
-const range = (fd: FormData, lo: string, hi: string, fallback: [number, number]): [number, number] => {
-  const a = num(fd, lo);
-  const b = num(fd, hi);
-  if (a === undefined || b === undefined || bad(a) || bad(b)) return fallback;
-  return a <= b ? [a, b] : [b, a];
-};
 
 /* ------------------------------ rooms ------------------------------ */
 
 export async function saveRoom(fd: FormData): Promise<void> {
   const slug = str(fd, "slug", 40);
-  const { facility } = await gate(slug);
+  const { facility, viewer } = await gate(slug);
   const base = `/f/${facility.slug}`;
   const id = str(fd, "id", 40);
   const existing = id ? await store.room(id) : null;
   if (id && (!existing || existing.facilityId !== facility.id)) redirect(`${base}/rooms`);
   const back = id ? `${base}/rooms/${id}/edit` : `${base}/rooms/new`;
+  // A refusal lands back on the form at the box it is about, and the form
+  // puts back what was typed (KeepTyped).
+  const refuse = (r: { err: string; at: string }): never => redirect(`${back}${q({ err: r.err })}#${r.at}`);
+
+  // A FORM DRAWN BEFORE SOMEBODY ELSE'S SAVE. It carries the version it was
+  // drawn from (`seen`) and its boxes as drawn (`drawn`). Saved as it stands,
+  // it put the other person's targets back, minutes later, with "Saved."
+  // (RE06). So nothing is saved: the form comes back showing what they
+  // changed, with everything else this person typed. A save that changed
+  // nothing this form shows is no conflict and goes through. A form from
+  // before this check carries no `seen` and saves as it always did.
+  if (existing && fd.has("seen") && (existing.updatedAt ?? existing.createdAt) > (Number(str(fd, "seen", 20)) || 0)) {
+    const stored = formValues(existing);
+    let drawn: Record<string, string> | null = null;
+    try {
+      const d: unknown = JSON.parse(str(fd, "drawn", 20000));
+      if (d && typeof d === "object" && !Array.isArray(d)) drawn = d as Record<string, string>;
+    } catch {
+      /* no copy of the form as drawn: say so without naming the parts */
+    }
+    const parts = drawn ? staleParts(drawn, stored, postedValues(fd, stored)) : null;
+    if (!parts || parts.taken.length || parts.both.length) redirect(`${back}${q({ err: "stale", taken: parts?.taken.join(".") || undefined, both: parts?.both.join(".") || undefined })}`);
+  }
 
   const name = str(fd, "name", 60);
-  if (!name) redirect(`${back}${q({ err: "name" })}`);
+  if (!name) refuse({ err: "name", at: "f-name" });
   const kind = str(fd, "kind", 10) as RoomKind;
-  if (!["flower", "veg", "mom", "clone"].includes(kind)) redirect(`${back}${q({ err: "kind" })}`);
-  const numbers = {
-    fixtureCount: int(fd, "fixtureCount") ?? 0,
-    canopySqft: num(fd, "canopySqft") ?? 0,
-    containerGal: num(fd, "containerGal") ?? 0,
-    plantsPerLight: num(fd, "plantsPerLight") ?? 0,
-    emittersPerPlant: num(fd, "emittersPerPlant") ?? 0,
-    emitterGph: num(fd, "emitterGph") ?? 0,
-    vegDays: int(fd, "vegDays") ?? 0,
-    flowerDays: int(fd, "flowerDays") ?? 63,
-  };
-  if (Object.values(numbers).some(bad)) redirect(`${back}${q({ err: "number" })}`);
-
-  const targets: Targets = {
-    tempF: range(fd, "tempLo", "tempHi", existing?.targets.tempF ?? DEFAULT_TARGETS.tempF),
-    rh: range(fd, "rhLo", "rhHi", existing?.targets.rh ?? DEFAULT_TARGETS.rh),
-    runoffPct: range(fd, "runoffLo", "runoffHi", existing?.targets.runoffPct ?? DEFAULT_TARGETS.runoffPct),
-  };
-  const ppfdLo = num(fd, "ppfdLo");
-  const ppfdHi = num(fd, "ppfdHi");
-  if (ppfdLo !== undefined && ppfdHi !== undefined && !bad(ppfdLo) && !bad(ppfdHi)) targets.ppfd = [Math.min(ppfdLo, ppfdHi), Math.max(ppfdLo, ppfdHi)];
-  const feLo = num(fd, "feedEcLo");
-  const feHi = num(fd, "feedEcHi");
-  if (feLo !== undefined && feHi !== undefined && !bad(feLo) && !bad(feHi)) targets.feedEc = [Math.min(feLo, feHi), Math.max(feLo, feHi)];
-  const rec = num(fd, "runoffEcMax");
-  if (rec !== undefined && !bad(rec)) targets.runoffEcMax = rec;
-  const optional = (lo: string, hi: string): [number, number] | undefined => {
-    const a = num(fd, lo);
-    const b = num(fd, hi);
-    return a !== undefined && b !== undefined && !bad(a) && !bad(b) ? [Math.min(a, b), Math.max(a, b)] : undefined;
-  };
-  targets.vpd = optional("vpdLo", "vpdHi");
-  targets.co2 = optional("co2Lo", "co2Hi");
-
-  // The irrigation schedule. A phase needs a start, a shot count and a shot
-  // length to exist; anything less and that phase is simply not set.
-  const phase = (p: string): Phase | undefined => {
-    const start = str(fd, `${p}Start`, 5);
-    const shots = int(fd, `${p}Shots`);
-    const shotMin = num(fd, `${p}ShotMin`);
-    const everyMin = num(fd, `${p}Every`);
-    if (parseHHMM(start) === null || !shots || !shotMin || bad(shots) || bad(shotMin) || bad(everyMin) || shots < 0 || shotMin < 0) return undefined;
-    return { start, shots: Math.min(60, shots), shotMin, everyMin: Math.max(0, everyMin ?? 0) };
-  };
-  const lightsOn = str(fd, "lightsOn", 5);
-  const lightsOff = str(fd, "lightsOff", 5);
-  // Any part of the schedule typed means both light times are needed. Without
-  // lights on, P1 and P2 were dropped in silence and the page said "Saved".
-  const scheduleTyped = [lightsOn, lightsOff, ...["p1", "p2"].flatMap((p) => [str(fd, `${p}Start`, 5), str(fd, `${p}Shots`, 6), str(fd, `${p}ShotMin`, 8)])].some(Boolean);
-  if (scheduleTyped && (parseHHMM(lightsOn) === null || parseHHMM(lightsOff) === null || lightsOn === lightsOff)) redirect(`${back}${q({ err: "lights" })}#schedule`);
-  const schedule: Schedule | undefined = parseHHMM(lightsOn) !== null ? { lightsOn, lightsOff, p1: phase("p1"), p2: phase("p2") } : undefined;
+  if (!["flower", "veg", "mom", "clone"].includes(kind)) refuse({ err: "kind", at: "f-kind" });
+  const numbers = readNumbers(fd);
+  if ("err" in numbers) return refuse(numbers);
+  const schedule = readSchedule(fd);
+  if ("err" in schedule) return refuse(schedule);
+  const read = readTargets(fd);
+  if ("err" in read) return refuse(read);
   const benches = int(fd, "benches");
   const feedZones = int(fd, "feedZones");
 
+  // A double press on Add room makes one room.
+  if (!existing && !(await once(fd.get("once")))) redirect(`${base}/rooms`);
+  const at = Date.now();
+  const archived = str(fd, "archived", 4) === "yes";
+  // Who changed the targets, and to what. A grower can change them, and a
+  // wider setpoint turns the consultant's flags off (RX08), so the room says so.
+  // A switch to veg (no missed-entry flags, out of the home counts) and the
+  // archive box silence the room too, so they are recorded with them.
+  const what = existing ? targetChanges(existing.targets, read.targets) : [];
+  const other = existing ? roomChanges(existing, kind, archived) : [];
   const room: Room = {
     id: existing?.id ?? newId("room"),
     facilityId: facility.id,
@@ -138,17 +122,20 @@ export async function saveRoom(fd: FormData): Promise<void> {
     controller: str(fd, "controller", 120),
     sensorPlatform: str(fd, "sensorPlatform", 60),
     genetics: str(fd, "genetics", 200),
-    ...numbers,
-    targets,
+    ...numbers.numbers,
+    targets: read.targets,
     benches: benches && !bad(benches) && benches > 0 ? Math.min(24, benches) : undefined,
     feedZones: feedZones && !bad(feedZones) && feedZones > 0 ? Math.min(24, feedZones) : undefined,
-    schedule,
-    createdAt: existing?.createdAt ?? Date.now(),
-    archivedAt: str(fd, "archived", 4) === "yes" ? (existing?.archivedAt ?? Date.now()) : undefined,
+    schedule: schedule.schedule,
+    createdAt: existing?.createdAt ?? at,
+    archivedAt: archived ? (existing?.archivedAt ?? at) : undefined,
+    updatedAt: at,
+    updatedBy: viewer,
+    targetChanges: what.length || other.length ? [{ at, by: viewer, what, ...(other.length ? { other } : {}) }, ...(existing?.targetChanges ?? [])].slice(0, 10) : existing?.targetChanges,
   };
   await store.saveRoom(room);
   revalidatePath(base, "layout");
-  redirect(`${base}/rooms/${room.id}${q({ saved: "1" })}`);
+  redirect(`${base}/rooms/${room.id}${q({ saved: existing ? "room" : "added" })}`);
 }
 
 /* ------------------------------ cycles ------------------------------ */

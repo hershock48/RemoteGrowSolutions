@@ -70,7 +70,23 @@ export type Room = {
   schedule?: Schedule;
   createdAt: number;
   archivedAt?: number;
+  /**
+   * The last save, and who made it. The room form carries the one it was
+   * drawn from, so a form opened before somebody else's save cannot quietly
+   * put their targets back. Rooms saved before 2026-11-28 have neither.
+   */
+  updatedAt?: number;
+  updatedBy?: "client" | "rgs";
+  /** Changes to the targets, newest first, the last ten. Rooms saved before 2026-11-28 have none. */
+  targetChanges?: TargetChange[];
 };
+
+/**
+ * One save that changed a room's targets: when, by whom, and what, in words
+ * ("Runoff EC ceiling 5 mS/cm (was 4)"). `other` holds a change of kind or of
+ * the archive box made by the same save ("Kind veg (was flower)").
+ */
+export type TargetChange = { at: number; by: "client" | "rgs"; what: string[]; other?: string[] };
 
 /**
  * One runoff read. A zone is read from at least two plants spread across it,

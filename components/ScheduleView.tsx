@@ -34,7 +34,8 @@ export default function ScheduleView({ room, editHref }: { room: Room; editHref:
   // stretched drawing, so a phone shows them at the same size as a laptop
   // (the old 640-unit drawing put them at 5px on a phone).
   const Wd = 1000;
-  const x = (rel: number) => (Math.min(rel, span) / span) * Wd;
+  // A shot before lights on draws at the strip's start; the warning under it says when it is.
+  const x = (rel: number) => (Math.max(0, Math.min(rel, span)) / span) * Wd;
   const hours = Array.from({ length: Math.floor(span / 120) + 1 }, (_, i) => i * 120);
   const shots = (phase: "P1" | "P2", y0: number, y1: number) =>
     b.events
@@ -87,11 +88,11 @@ export default function ScheduleView({ room, editHref }: { room: Room; editHref:
           return (
             <div key={name} className="rounded-lg border border-line">
               <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-4 py-2.5">
-                <h4 className="font-display text-base font-bold text-bone">
+                <h3 className="font-display text-base font-bold tracking-normal text-bone">
                   <span className={`dot mr-2 align-middle ${name === "P1" ? "bg-flare" : "bg-ember-hot"}`} aria-hidden="true" />
                   {name}
                   <span className="ml-2 text-xs font-normal text-muted">{name === "P1" ? "ramp to field capacity" : "maintenance"}</span>
-                </h4>
+                </h3>
                 <span className="text-xs text-muted">{t ? `${t.shots} × ${ml(t.shotMl)} mL = ${ml(t.totalMl)} mL` : "Not set"}</span>
               </div>
               {t ? (

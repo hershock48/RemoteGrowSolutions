@@ -32,7 +32,10 @@ export default function Notice({ tone = "ok", className = "", children }: { tone
     // A frame later, so a landing on #section has been scrolled first.
     const frame = requestAnimationFrame(() => {
       const r = el.getBoundingClientRect();
-      if (r.top < 0 || r.bottom > window.innerHeight) {
+      // An error that has taken focus keeps the view: a line that appears
+      // after it (KeepTyped's "back in the form") must not scroll it away.
+      const errorHeld = tone !== "error" && document.activeElement?.getAttribute("role") === "alert";
+      if (!errorHeld && (r.top < 0 || r.bottom > window.innerHeight)) {
         const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         el.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
       }

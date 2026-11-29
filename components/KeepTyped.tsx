@@ -4,7 +4,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import Notice from "./Notice";
-import { confirmedBy, plan, readCopy, refusedBy, sameAs, savedAtLabel, storageKey, type Copy, type Fields } from "@/lib/keeptyped";
+import { confirmedBy, plan, readCopy, refusedBy, sameAs, savedAtLabel, storageKey, typedBoxes, type Copy, type Fields } from "@/lib/keeptyped";
 
 /**
  * Keeps what a person types in a form, in their own browser, until the page
@@ -43,12 +43,20 @@ import { confirmedBy, plan, readCopy, refusedBy, sameAs, savedAtLabel, storageKe
  * "local" (outlives it; the day's entry). A picked file cannot be kept, and
  * the line says so when one was picked. Every storage call is guarded: with
  * storage blocked (private mode, a full quota) the form works as before.
+ *
+ * typedOnly keeps only the boxes that read differently from what the page
+ * drew (an uncontrolled form: defaultValue, defaultChecked, defaultSelected).
+ * It is for a form drawn from a record somebody else can save while it is
+ * open (the room profile): a copy put back into the form drawn from their
+ * save then changes only what this person typed.
  */
 
 type Props = {
   id: string;
   storage?: "session" | "local";
   done?: boolean;
+  /** Keep only the boxes typed in, not every box. Every box must be uncontrolled. */
+  typedOnly?: boolean;
   /** For the line's wrapper. Defaults to col-span-full, so it spans a grid form. */
   className?: string;
 };
@@ -64,7 +72,7 @@ export default function KeepTyped(props: Props) {
 
 type Say = { kind: "back"; files: string } | { kind: "offer"; at: number; files: string } | null;
 
-function Keeper({ id, storage = "session", done = false, className = "col-span-full" }: Props) {
+function Keeper({ id, storage = "session", done = false, typedOnly = false, className = "col-span-full" }: Props) {
   const anchor = useRef<HTMLSpanElement>(null);
   const refused = !!useSearchParams()?.get("err");
   const { pending } = useFormStatus();
@@ -110,7 +118,7 @@ function Keeper({ id, storage = "session", done = false, className = "col-span-f
     // Where the last send left from: a page that still reads the same after
     // the form went away (an error screen) has not confirmed anything.
     let sentFrom = "";
-    const write = (sentAt?: number) => keep(storage, id, { at: Date.now(), sent: sentAt, from: sentAt ? sentFrom : undefined, files: picked(form), fields: readForm(form) });
+    const write = (sentAt?: number) => keep(storage, id, { at: Date.now(), sent: sentAt, from: sentAt ? sentFrom : undefined, files: picked(form), fields: typedOnly ? typedBoxes(readForm(form, true), readForm(form)) : readForm(form) });
     const onType = () => {
       if (quiet.current) return;
       // Typing over an offer is a choice of the new text.
@@ -152,7 +160,7 @@ function Keeper({ id, storage = "session", done = false, className = "col-span-f
       // and that one says the save went through, the copy has done its work.
       if (sent.current && address() !== sentFrom && confirmedBy(window.location.search)) drop(storage, id);
     };
-  }, [id, storage]);
+  }, [id, storage, typedOnly]);
 
   // A send ended with this form still on screen.
   const was = useRef(false);
@@ -236,16 +244,31 @@ function boxes(form: HTMLFormElement): Box[] {
 
 const isTick = (el: Box): el is HTMLInputElement => el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
 
-function readForm(form: HTMLFormElement): Fields {
+/** What the form holds, box by box. `drawn` reads what the page drew instead. */
+function readForm(form: HTMLFormElement, drawn = false): Fields {
   const out: Fields = {};
   for (const el of boxes(form)) {
     const list = (out[el.name] ??= []);
-    if (isTick(el)) {
+    if (drawn) list.push(...drawnValues(el));
+    else if (isTick(el)) {
       if (el.checked) list.push(el.value);
     } else if (el instanceof HTMLSelectElement && el.multiple) list.push(...Array.from(el.selectedOptions, (o) => o.value));
     else list.push(el.value);
   }
   return out;
+}
+
+/** A box's values as the page drew them: what a form reset goes back to. */
+function drawnValues(el: Box): string[] {
+  if (isTick(el)) return el.defaultChecked ? [el.value] : [];
+  if (el instanceof HTMLSelectElement) {
+    const marked = Array.from(el.options).filter((o) => o.defaultSelected);
+    if (el.multiple) return marked.map((o) => o.value);
+    // With none marked, a list shows its first choice that can be chosen.
+    const shown = marked[marked.length - 1] ?? Array.from(el.options).find((o) => !o.disabled);
+    return [shown?.value ?? ""];
+  }
+  return [el.defaultValue];
 }
 
 /** Write values into the boxes the way typing would, so React's own handlers (a live sum, a controlled box) see them. */

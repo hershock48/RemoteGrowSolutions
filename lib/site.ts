@@ -210,6 +210,50 @@ export const DEFAULT_TARGETS = {
   runoffPct: [10, 20] as [number, number],
 };
 
+/**
+ * The room's setpoints as the room form draws them and saveRoom reads them.
+ * A setpoint takes the bounds of the reading it is compared with
+ * (CHECKIN_FIELDS), so a target can never sit where no reading could: an RH
+ * high of 650 typed for 65 used to save and turn every RH flag off. VPD and
+ * runoff percent are worked out from other readings and carry their own.
+ *
+ * `step` is the precision a setpoint is set to (feed EC 2.25, PPFD 875), the
+ * same as the entry form's for that reading. A pair is a low and a high; the
+ * ceiling is one number. `required` pairs always have a target.
+ */
+export type TargetDef = {
+  key: "tempF" | "rh" | "vpd" | "co2" | "runoffPct" | "ppfd" | "feedEc" | "runoffEcMax";
+  /** As the form labels it. */
+  label: string;
+  /** As a sentence names it, mid-sentence: "Give feed EC both a low and a high". */
+  name: string;
+  /** As a list of changes starts a line: "Runoff EC ceiling 5 mS/cm (was 4)". */
+  short: string;
+  unit: string;
+  step: string;
+  min: number;
+  max: number;
+  /** Box names: a pair has two, the ceiling one. */
+  boxes: [string, string] | [string];
+  required?: boolean;
+};
+
+const bound = (id: string) => {
+  const f = CHECKIN_FIELDS.find((x) => x.id === id)!;
+  return { min: f.min ?? 0, max: f.max ?? 100000 };
+};
+
+export const TARGET_FIELDS: readonly TargetDef[] = [
+  { key: "tempF", label: "Temperature, °F", name: "temperature", short: "Temperature", unit: "°F", step: "0.1", ...bound("tempF"), boxes: ["tempLo", "tempHi"], required: true },
+  { key: "rh", label: "RH, %", name: "RH", short: "RH", unit: "%", step: "0.1", ...bound("rh"), boxes: ["rhLo", "rhHi"], required: true },
+  { key: "vpd", label: "VPD, kPa (optional)", name: "VPD", short: "VPD", unit: "kPa", step: "0.01", min: 0, max: 4, boxes: ["vpdLo", "vpdHi"] },
+  { key: "co2", label: "CO₂, ppm (optional)", name: "CO₂", short: "CO₂", unit: "ppm", step: "1", ...bound("co2"), boxes: ["co2Lo", "co2Hi"] },
+  { key: "runoffPct", label: "Runoff, % of daily volume", name: "runoff", short: "Runoff", unit: "%", step: "0.1", min: 0, max: 100, boxes: ["runoffLo", "runoffHi"], required: true },
+  { key: "ppfd", label: "PPFD (optional)", name: "PPFD", short: "PPFD", unit: "µmol/m²/s", step: "1", ...bound("ppfd"), boxes: ["ppfdLo", "ppfdHi"] },
+  { key: "feedEc", label: "Feed EC (optional)", name: "feed EC", short: "Feed EC", unit: "mS/cm", step: "0.01", ...bound("feedEc"), boxes: ["feedEcLo", "feedEcHi"] },
+  { key: "runoffEcMax", label: "Runoff EC ceiling (optional)", name: "the runoff EC ceiling", short: "Runoff EC ceiling", unit: "mS/cm", step: "0.01", ...bound("runoffEc"), boxes: ["runoffEcMax"] },
+];
+
 export const NAV = [
   { href: "/#included", label: "What you get" },
   { href: "/pricing", label: "Pricing" },
