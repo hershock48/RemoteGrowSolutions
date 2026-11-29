@@ -53,6 +53,30 @@ summary:focus-visible,
   @apply inline-flex min-h-[32px] items-center justify-center rounded-full border border-edge px-3.5 py-1 text-xs font-semibold text-bone transition-colors hover:border-flare hover:text-flare;
 }
 
+/* A small control with a finger-sized target: the box stays as drawn and the
+   pressable area grows to 44px around it, centred. Overlapping neighbours:
+   the later one in the page wins the overlap, so keep small controls apart.
+   :where() keeps it weaker than any class, so .hit.absolute stays absolute. */
+:where(.hit) {
+  position: relative;
+}
+.hit::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+}
+
+/* ConfirmButton after its first press, until the second or the timeout. */
+button[data-armed="true"],
+button[data-armed="true"]:hover {
+  border-color: theme("colors.alert");
+  color: theme("colors.alert");
+}
+
 .card {
   @apply rounded-xl2 border border-line bg-ink-panel;
 }
