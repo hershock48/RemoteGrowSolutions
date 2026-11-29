@@ -189,13 +189,6 @@ button[data-armed="true"]:hover {
   to { transform: scaleX(0.85); }
 }
 
-/* The studio credit plate: ground chosen with glaze/scripts/plate.mjs "#060403". */
-.gw-plate {
-  --gw-above: #060403;
-  --gw-plate: #FDF6EC;
-  --gw-plate-ink: #2B1E16;
-}
-
 
 /* ───────────────────────────────────────────────────────────────────────────
    Glazed Web studio credit — pairs with components/GlazedCredit.
@@ -296,6 +289,16 @@ button[data-armed="true"]:hover {
 @media (max-width: 640px) {
   .gw-plate-drip { height: 34px; }
   .gw-plate-bar { justify-content: center; padding: 0 16px 16px; }
+}
+
+/* This site's plate: ground chosen with glaze/scripts/plate.mjs "#060403".
+   After the defaults above, which have the same specificity: written before
+   them, they lost, and a cream drip sat over a dark plate under the black
+   footer (the seam the defaults warn about). MI Gas orders it the same way. */
+.gw-plate {
+  --gw-above: #060403;
+  --gw-plate: #FDF6EC;
+  --gw-plate-ink: #2B1E16;
 }
 
 /* ── Charts ──

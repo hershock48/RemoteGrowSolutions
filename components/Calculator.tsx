@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { irrigation, ml, pct } from "@/lib/irrigation";
+import { irrigation, missingFeed, ml, pct, type FeedInput } from "@/lib/irrigation";
 
 type Props = {
   emittersPerPlant?: number;
@@ -13,10 +13,23 @@ type Props = {
   compact?: boolean;
 };
 
+/** What the two runoff cells say when the daily feed cannot be worked out, in this screen's own words. */
+const NEEDS: Record<FeedInput, string> = {
+  emittersPerPlant: "Enter emitters per plant",
+  emitterGph: "Enter the flow rate",
+  shotMin: "Enter minutes per shot",
+  shotsPerDay: "Enter shots per day",
+};
+
 /**
  * The irrigation and runoff calculator: the first tool Jake named for the
- * platform. Public on its own page, and embedded in the check-in form with
- * the room's emitter configuration already filled in.
+ * platform, public on its own page. The entry form does the same sums with
+ * the room's emitter configuration filled in (lib/irrigation.ts).
+ *
+ * The runoff cells ask for the box that is actually missing: "Enter runoff"
+ * only while the runoff box is empty, otherwise the first feed box the daily
+ * volume needs. More runoff than feed is said in words, since a percentage
+ * over 100 and a negative net input read as a typo otherwise.
  */
 export default function Calculator(p: Props) {
   const [v, setV] = useState({
@@ -27,14 +40,21 @@ export default function Calculator(p: Props) {
     runoffMl: String(p.runoffMl ?? 300),
     containerGal: String(p.containerGal ?? ""),
   });
-  const r = irrigation({
+  const feed = {
     emittersPerPlant: Number(v.emittersPerPlant),
     emitterGph: Number(v.emitterGph),
     shotMin: Number(v.shotMin),
     shotsPerDay: Number(v.shotsPerDay),
+  };
+  const r = irrigation({
+    ...feed,
     runoffMl: v.runoffMl === "" ? undefined : Number(v.runoffMl),
     containerGal: v.containerGal === "" ? undefined : Number(v.containerGal),
   });
+  const missing = missingFeed(feed);
+  const needs = missing ? NEEDS[missing] : "Enter runoff";
+  // Compared as shown: a runoff the screen rounds to the feed (100.0%, 0 mL) is not over it.
+  const over = r.netMl !== null && Math.round(r.netMl) < 0;
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: e.target.value });
 
   const fields: [keyof typeof v, string, string][] = [
@@ -62,9 +82,15 @@ export default function Calculator(p: Props) {
       <dl className="mt-6 grid gap-px overflow-hidden rounded-xl2 border border-line bg-line sm:grid-cols-4" aria-live="polite">
         <Stat label="Volume per shot" value={`${ml(r.shotMl)} mL`} />
         <Stat label="Daily feed volume" value={`${ml(r.dailyMl)} mL`} />
-        <Stat label="Runoff" value={r.runoffPct === null ? "Enter runoff" : pct(r.runoffPct)} />
-        <Stat label="Daily net input" value={r.netMl === null ? "Enter runoff" : `${ml(r.netMl)} mL`} />
+        <Stat label="Runoff" value={r.runoffPct === null ? needs : pct(r.runoffPct)} />
+        <Stat label="Daily net input" value={r.netMl === null ? needs : `${ml(r.netMl)} mL`} />
       </dl>
+      {/* Always on the page, so the warning is announced when it appears. The
+          words carry it; the colour only draws the eye. */}
+      <div role="status">
+        {/* The line under it says how to check the flow, so this one does not repeat it. */}
+        {over && <p className="mt-3 text-sm font-semibold text-warn">More came out than went in. Check the flow rate.</p>}
+      </div>
       {r.substratePct !== null && (
         <p className="mt-3 text-sm text-muted">
           Daily feed is {pct(r.substratePct)} of the container volume.

@@ -2,46 +2,53 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Nav from "@/components/Nav";
 import Footer from "@/components/Footer";
-import Estimator from "@/components/Estimator";
-import { submitInquiry } from "./actions";
-import { TIERS, usd } from "@/lib/pricing";
+import Estimator, { InquiryForm } from "@/components/Estimator";
+import SampleRoom from "@/components/SampleRoom";
+import TierCards from "@/components/TierCards";
 import { ADVISORY, INCLUDED, REQUIREMENTS, SENSOR_PLATFORMS, SERVICE_LEVELS, SITE, WEEK } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: `${SITE.name} - ${SITE.tagline}`,
   description:
     "Subscription cultivation management for commercial grows. Daily data from every flower room, scheduled calls, a weekly report, and a dashboard that shows the rooms outside their own targets.",
+  // A page's openGraph replaces the layout's whole block, so it names the
+  // type and site too. The description comes from the page's own.
+  alternates: { canonical: "/" },
+  openGraph: { type: "website", siteName: SITE.name, title: SITE.name, url: "/" },
 };
 
-type SP = Promise<{ sent?: string; err?: string }>;
-
-export default async function Home({ searchParams }: { searchParams: SP }) {
-  const sp = await searchParams;
+// Reads no query string: the inquiry form takes its answer from its action
+// (components/InquiryForm), so this page is built once and served as a file.
+export default function Home() {
   return (
     <>
       <Nav />
       <main id="main">
-        {/* ── Hero ── */}
+        {/* ── Hero ── The headline leads; the sample room shows the product
+            beside it on a wide screen and under the buttons on a phone. */}
         <section className="wrap pt-14 sm:pt-20">
-          <div className="max-w-3xl">
-            <p className="eyebrow">Weekly cultivation management, run remotely</p>
-            <h1 className="mt-5 text-[2.4rem] leading-[1.05] sm:text-6xl">
-              Your flower rooms, reviewed every week by <span className="text-flare">someone who runs rooms</span>
-            </h1>
-            <p className="mt-6 text-lg leading-relaxed text-bone/85">
-              {SITE.name} is a subscription. Your team enters each room&apos;s readings every day. The
-              software compares every reading to the room&apos;s own targets and flags what is outside. Your consultant
-              reviews the flagged rooms, spends an hour with you on the phone, and you get a written report of the week
-              behind and the week ahead.
-            </p>
-            <div className="mt-9 flex flex-wrap gap-3">
-              <Link href="/pricing" className="btn-primary">
-                See pricing
-              </Link>
-              <Link href="#inquiry" className="btn-ghost">
-                Tell us about your facility
-              </Link>
+          <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-center xl:grid-cols-[minmax(0,1fr)_420px]">
+            <div className="max-w-3xl">
+              <p className="eyebrow">Weekly cultivation management, run remotely</p>
+              <h1 className="mt-5 text-[2.4rem] leading-[1.05] sm:text-6xl lg:text-5xl xl:text-6xl">
+                Your flower rooms, reviewed every week by <span className="text-flare">someone who runs rooms</span>
+              </h1>
+              <p className="mt-6 text-lg leading-relaxed text-bone/85">
+                {SITE.name} is a subscription. Your team enters each room&apos;s readings every day. The
+                software compares every reading to the room&apos;s own targets and flags what is outside. Your consultant
+                reviews the flagged rooms, spends an hour with you on the phone, and you get a written report of the week
+                behind and the week ahead.
+              </p>
+              <div className="mt-9 flex flex-wrap gap-3">
+                <Link href="/pricing" className="btn-primary">
+                  See pricing
+                </Link>
+                <Link href="#inquiry" className="btn-ghost">
+                  Tell us about your facility
+                </Link>
+              </div>
             </div>
+            <SampleRoom className="w-full max-w-md lg:max-w-none" />
           </div>
         </section>
 
@@ -97,9 +104,26 @@ export default async function Home({ searchParams }: { searchParams: SP }) {
               <h2 className="mt-3 text-2xl text-bone sm:text-3xl">{ADVISORY.title}</h2>
               <p className="mt-4 text-[15px] leading-relaxed text-muted">{ADVISORY.body}</p>
             </div>
+            {/* On a phone the table would hide its last column off the edge,
+                and that column is the reason the section exists. So a phone
+                gets one block per service, and the table starts at sm, where
+                it fits. Only one of the two is ever displayed. */}
+            <ul className="min-w-0 space-y-3 sm:hidden">
+              {ADVISORY.rows.map(([a, b, c]) => (
+                <li key={a} className="border-b border-line/70 pb-3 last:border-b-0 last:pb-0">
+                  <p className="text-sm font-semibold text-bone">{a}</p>
+                  <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
+                    <dt className="text-muted">Flower</dt>
+                    <dd className="text-bone">{b}</dd>
+                    <dt className="text-muted">Clone, mom, veg</dt>
+                    <dd className="text-bone">{c}</dd>
+                  </dl>
+                </li>
+              ))}
+            </ul>
             {/* min-w-0 on the grid child, or the table sets the column's minimum
                 and the card overflows the phone by 55px (measured at 375). */}
-            <div className="min-w-0 self-start overflow-x-auto" tabIndex={0} role="region" aria-label="Service comparison table, scrolls sideways on a phone">
+            <div className="hidden min-w-0 self-start overflow-x-auto sm:block" tabIndex={0} role="region" aria-label="Service comparison table">
               <table className="tbl min-w-[420px]">
                 <thead>
                   <tr>
@@ -133,19 +157,7 @@ export default async function Home({ searchParams }: { searchParams: SP }) {
               The pricing policies
             </Link>
           </div>
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {TIERS.map((t, i) => (
-              <div key={t.slug} className={`card p-6 ${i === 1 ? "border-ember/60" : ""}`}>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">{t.name}</p>
-                <p className="mt-2 font-display text-3xl font-bold text-bone">
-                  {usd(t.monthly)}
-                  {t.open ? "+" : ""}
-                  <span className="text-sm font-semibold text-muted">/mo</span>
-                </p>
-                <p className="mt-3 text-sm leading-relaxed text-muted">{t.summary}</p>
-              </div>
-            ))}
-          </div>
+          <TierCards className="mt-8" />
           <div className="mt-6">
             <Estimator />
           </div>
@@ -182,82 +194,7 @@ export default async function Home({ searchParams }: { searchParams: SP }) {
               Lights, rooms and sensors are enough to place you in a tier and tell you whether the program fits. We
               reply by phone or email, your choice.
             </p>
-            {sp.sent ? (
-              <p className="mt-6 rounded-lg border border-ok/50 bg-ink px-4 py-3 text-[15px] text-bone" role="status">
-                Received. {SITE.owner} will be in touch.
-              </p>
-            ) : (
-              <form action={submitInquiry} className="mt-6 grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="label" htmlFor="iq-name">
-                    Your name
-                  </label>
-                  <input id="iq-name" name="name" className="field" autoComplete="name" required maxLength={120} />
-                  {sp.err === "name" && <span className="error">Your name is the one thing we need.</span>}
-                </div>
-                <div>
-                  <label className="label" htmlFor="iq-facility">
-                    Facility or company
-                  </label>
-                  <input id="iq-facility" name="facility" className="field" autoComplete="organization" maxLength={160} />
-                </div>
-                <div>
-                  <label className="label" htmlFor="iq-email">
-                    Email
-                  </label>
-                  <input id="iq-email" name="email" type="email" className="field" autoComplete="email" maxLength={200} />
-                </div>
-                <div>
-                  <label className="label" htmlFor="iq-phone">
-                    Phone
-                  </label>
-                  <input id="iq-phone" name="phone" type="tel" className="field" autoComplete="tel" maxLength={40} />
-                  {sp.err === "contact" && <span className="error">One of email or phone, so we can answer.</span>}
-                  {sp.err === "slow" && <span className="error">That is a lot of messages from one place. Try again in an hour.</span>}
-                </div>
-                <div>
-                  <label className="label" htmlFor="iq-lights">
-                    Flowering lights, total
-                  </label>
-                  <input id="iq-lights" name="lights" className="field" inputMode="numeric" maxLength={40} placeholder="e.g. 240" />
-                </div>
-                <div>
-                  <label className="label" htmlFor="iq-rooms">
-                    Flower rooms
-                  </label>
-                  <input id="iq-rooms" name="rooms" className="field" inputMode="numeric" maxLength={40} placeholder="e.g. 4" />
-                </div>
-                <div>
-                  <label className="label" htmlFor="iq-sensors">
-                    Substrate sensors
-                  </label>
-                  <select id="iq-sensors" name="sensors" className="field" defaultValue="">
-                    <option value="">Choose one</option>
-                    {SENSOR_PLATFORMS.map((s) => (
-                      <option key={s}>{s}</option>
-                    ))}
-                    <option>TrolMaster only</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="label" htmlFor="iq-state">
-                    State
-                  </label>
-                  <input id="iq-state" name="state" className="field" maxLength={60} placeholder="Michigan" />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="label" htmlFor="iq-note">
-                    Where the rooms are now, and what you want them to become
-                  </label>
-                  <textarea id="iq-note" name="note" className="field" maxLength={3000} />
-                </div>
-                <div className="sm:col-span-2">
-                  <button type="submit" className="btn-primary">
-                    Send
-                  </button>
-                </div>
-              </form>
-            )}
+            <InquiryForm owner={SITE.owner} platforms={[...SENSOR_PLATFORMS, "TrolMaster only"]} />
           </div>
         </section>
       </main>

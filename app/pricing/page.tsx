@@ -1,13 +1,19 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import Nav from "@/components/Nav";
 import Footer from "@/components/Footer";
 import Estimator from "@/components/Estimator";
+import TierCards from "@/components/TierCards";
 import { EXPANSION_ALLOWANCE, POLICIES, TIERS, usd } from "@/lib/pricing";
+import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Pricing",
   description:
     "Four subscription tiers from $2,000 to $8,000 a month, set by flowering light count or flower room count, whichever lands higher.",
+  // Its own address for a shared link. Title and description come from the lines above.
+  alternates: { canonical: "/pricing" },
+  openGraph: { type: "website", siteName: SITE.name, url: "/pricing" },
 };
 
 export default function Pricing() {
@@ -24,7 +30,11 @@ export default function Pricing() {
           ceiling and a room ceiling. Pass either one and you are in the next tier. The two prices are never added.
         </p>
 
-        <div className="mt-12 overflow-x-auto" tabIndex={0} role="region" aria-label="Pricing tiers table, scrolls sideways on a phone">
+        {/* On a phone the table pushed the price off the screen, so a phone
+            gets the tiers as cards and the table starts at sm, where it fits.
+            Only one of the two is ever displayed. */}
+        <TierCards className="mt-12 sm:hidden" />
+        <div className="mt-12 hidden overflow-x-auto sm:block" tabIndex={0} role="region" aria-label="Pricing tiers table">
           <table className="tbl min-w-[560px]">
             <thead>
               <tr>
@@ -93,6 +103,13 @@ export default function Pricing() {
             or fewer. These are starting prices and will be checked against the hours the first facilities actually take.
           </p>
         </section>
+
+        {/* The page ends in the next step, as the calculator's does. */}
+        <div className="mt-12">
+          <Link href="/#inquiry" className="btn-primary">
+            Tell us about your facility
+          </Link>
+        </div>
       </main>
       <Footer />
     </>

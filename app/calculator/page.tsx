@@ -1,12 +1,17 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import Nav from "@/components/Nav";
 import Footer from "@/components/Footer";
 import Calculator from "@/components/Calculator";
+import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Irrigation and runoff calculator",
   description:
     "Shot volume, daily feed volume, runoff percentage and net input from your emitter count, flow rate, shot length and shots per day. Free to use.",
+  // Its own address for a shared link. Title and description come from the lines above.
+  alternates: { canonical: "/calculator" },
+  openGraph: { type: "website", siteName: SITE.name, url: "/calculator" },
 };
 
 export default function CalculatorPage() {
@@ -28,6 +33,14 @@ export default function CalculatorPage() {
           Inside a subscription this runs on every check-in with the room&apos;s own emitter configuration filled in, so a
           grower types the runoff they collected and nothing else.
         </p>
+        <div className="mt-8 flex flex-wrap gap-3">
+          <Link href="/#inquiry" className="btn-primary">
+            Tell us about your facility
+          </Link>
+          <Link href="/pricing" className="btn-ghost">
+            See pricing
+          </Link>
+        </div>
       </main>
       <Footer />
     </>

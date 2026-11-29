@@ -17,6 +17,9 @@ export default function Footer() {
           </p>
         </div>
         <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-2">
+          <Link href="/#inquiry" className="py-1 hover:text-flare">
+            Tell us about your facility
+          </Link>
           <Link href="/pricing" className="py-1 hover:text-flare">
             Pricing
           </Link>

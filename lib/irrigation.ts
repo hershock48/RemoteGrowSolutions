@@ -55,6 +55,19 @@ function isNum(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v) && v >= 0;
 }
 
-/** Display rounding: whole millilitres, one decimal of percent. */
-export const ml = (n: number | null) => (n === null ? "" : Math.round(n).toLocaleString("en-US"));
+export type FeedInput = "emittersPerPlant" | "emitterGph" | "shotMin" | "shotsPerDay";
+
+/**
+ * The first of the four inputs the daily feed is made from that is missing
+ * or not above zero, in the order a screen asks for them, or null when the
+ * feed can be worked out. Without the feed there is no runoff percentage,
+ * and a screen should name this box rather than ask for the runoff again.
+ */
+export function missingFeed(input: Pick<IrrigationInput, FeedInput>): FeedInput | null {
+  for (const k of ["emittersPerPlant", "emitterGph", "shotMin", "shotsPerDay"] as const) if (!(isNum(input[k]) && input[k] > 0)) return k;
+  return null;
+}
+
+/** Display rounding: whole millilitres, one decimal of percent. Adding 0 turns a rounded -0 into 0, and leaves NaN showing. */
+export const ml = (n: number | null) => (n === null ? "" : (Math.round(n) + 0).toLocaleString("en-US"));
 export const pct = (n: number | null) => (n === null ? "" : `${(Math.round(n * 10) / 10).toFixed(1)}%`);

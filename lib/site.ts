@@ -33,7 +33,9 @@ export const SITE = {
 export const INCLUDED = [
   {
     name: "Daily data from every room",
-    body: "Your team enters each flower room's environment, feed and runoff by feed zone every day, with a short canopy video. A few minutes a room from a phone. Sensor platforms fill what they can.",
+    // Nothing is pulled from a sensor platform yet (README, "What is not built"),
+    // so this says what happens today: an uploaded export and a link out.
+    body: "Your team enters each flower room's environment, feed and runoff by feed zone every day, with a short canopy video. It takes a few minutes a room on a phone. Upload your sensor platform's export and the room page draws it as graphs, with a link to the platform's own live graphs.",
   },
   {
     name: "Scheduled calls",
@@ -98,7 +100,7 @@ export const ADVISORY = {
 } as const;
 
 export const WEEK = [
-  { who: "Grower", what: "Enters every room's readings each day. Sensors fill in what they can." },
+  { who: "Grower", what: "Enters every room's readings each day, and uploads the sensor platform's export when there is one." },
   { who: "Software", what: "Calculates runoff and daily volume, compares every reading to the room's own targets, flags what is outside and what did not arrive." },
   { who: "Consultant", what: "Reviews the flagged rooms and the trends, not every number. Once a week, three times a week or daily, by level." },
   { who: "Both", what: "On the phone: decisions, coaching, action items with owners and dates." },

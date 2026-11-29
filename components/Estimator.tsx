@@ -1,13 +1,20 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
+import { inquiryHref } from "@/lib/inquiry";
 import { quote, TIERS, usd } from "@/lib/pricing";
+import InquiryForm from "./InquiryForm";
 
 /**
  * The subscription estimator. Two numbers in, a tier out, and the reason:
  * which of the two numbers set it. Works as a plain pair of inputs with
  * JavaScript off (the table beside it carries every tier), and recomputes on
  * every keystroke with it on.
+ *
+ * It ends in the next step: a link to the inquiry form that carries the two
+ * numbers, which the form puts in its boxes (components/InquiryForm). With
+ * scripts off the link carries the defaults.
  */
 export default function Estimator({ lights = 300, rooms = 4 }: { lights?: number; rooms?: number }) {
   const [l, setL] = useState(String(lights));
@@ -64,6 +71,29 @@ export default function Estimator({ lights = 300, rooms = 4 }: { lights?: number
           Enterprise starts at {usd(q.tier.monthly)}. Operations well past 750 lights or nine rooms are quoted on their own.
         </p>
       )}
+      <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Link href={inquiryHref(l, r)} className="btn-primary">
+          Tell us about your facility
+        </Link>
+        <p className="text-sm text-muted">Your lights and rooms go into the form.</p>
+      </div>
     </div>
   );
 }
+
+/**
+ * The inquiry form the estimator leads to (components/InquiryForm), handed
+ * on from this file on purpose. The build bundles each page's client
+ * components together, and with the home page importing the form from its
+ * own file, the home page and /pricing stopped sharing one bundle. Every
+ * public page then prefetched a second copy of the estimator and of
+ * next/link through the header: /login went from 145 KB to 151 KB of
+ * scripts, over the 150 KB budget (glaze/scripts/perf-check.mjs). /pricing
+ * fetches the form's code with the estimator's now, which costs less.
+ *
+ * It cannot be loaded lazily behind a Suspense boundary: the form waits on
+ * its action's hidden fields while the server draws it, and inside a
+ * boundary React then sends it out of order, hidden until a script moves it,
+ * so with scripts off it never showed.
+ */
+export { InquiryForm };

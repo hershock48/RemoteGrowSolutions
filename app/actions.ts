@@ -2,7 +2,9 @@
 
 import { redirect } from "next/navigation";
 import { adminMatches, clearCookies, facilityMatches, setAdminCookie, setClientCookie } from "@/lib/auth";
-import { emailLooksReal, q, safePath, str } from "@/lib/forms";
+import { q, safePath, str } from "@/lib/forms";
+import { inquiryProblems, repeatToken, typedInquiry, type InquiryState } from "@/lib/inquiry";
+import { once } from "@/lib/once";
 import { clientKey, limiter } from "@/lib/ratelimit";
 import { adminAttempt, ADMIN_LIMITS, facilityPath, GROWER_LIMITS, minutes, opened, signInGrower } from "@/lib/signin";
 import { newId, store } from "@/lib/store";
@@ -11,10 +13,11 @@ import type { Facility, Inquiry } from "@/lib/types";
 /**
  * The public side's server actions: the inquiry form and the two doors.
  *
- * Plain <form action={...}> everywhere, with the outcome carried in the query
- * string, so every form on the site submits with JavaScript off and a failed
+ * Plain <form action={...}> everywhere, so every form on the site submits with
+ * JavaScript off. The doors carry their outcome in the query string, and a failed
  * login lands back on the same page with a sentence rather than a dead
  * button. Validation here is the real validation; the browser's is a hint.
+ * The inquiry form answers in place instead (submitInquiry says why).
  */
 
 /** Wrong tries at the grower door: per address, per address and facility, and per facility from everyone (lib/signin.ts GROWER_LIMITS). */
@@ -45,15 +48,27 @@ const NOBODY = { passcodeSalt: "rgs-nobody", passcodeHash: "v2$none" } as Facili
 /** The one unauthenticated write on the site. Ten an hour from one address is a person; more is a loop. */
 const inquiries = limiter("inquiry", { windowMs: 60 * 60 * 1000, max: 10 });
 
-export async function submitInquiry(fd: FormData): Promise<void> {
+/**
+ * The inquiry form's action (components/InquiryForm, through useActionState).
+ * Unlike the doors below it answers the form rather than redirecting: the
+ * answer carries what was typed, so a refused form keeps it, and the home page
+ * reads no query string and can be a prerendered file. With scripts off the
+ * browser posts to /#inquiry and the page is drawn with the same answer.
+ */
+export async function submitInquiry(_prev: InquiryState, fd: FormData): Promise<InquiryState> {
+  const values = typedInquiry(fd);
   const key = await clientKey();
-  if (!inquiries.allowed(key)) redirect(`/${q({ err: "slow" })}#inquiry`);
+  if (!inquiries.allowed(key)) return { problems: ["slow"], values, at: Date.now() };
   inquiries.fail(key);
   const name = str(fd, "name", 120);
   const email = str(fd, "email", 200);
   const phone = str(fd, "phone", 40);
-  if (!name) redirect(`/${q({ err: "name" })}#inquiry`);
-  if (!emailLooksReal(email) && !phone) redirect(`/${q({ err: "contact" })}#inquiry`);
+  const problems = inquiryProblems({ name, email, phone });
+  if (problems.length) return { problems, values, at: Date.now() };
+  // A second press of the same send: the first one is saving it. A send with
+  // no token (scripts off) is known by its caller and its words instead, so
+  // a reload of the thanks does not store it twice.
+  if (!(await once(fd.get("once") || (await repeatToken(key, values))))) return { sent: true };
   const row: Inquiry = {
     id: newId("inq"),
     name,
@@ -72,7 +87,7 @@ export async function submitInquiry(fd: FormData): Promise<void> {
   // The inquiry is in the consultant's inbox at /admin. No mail leaves this
   // build yet; the README names that as a Jake decision (which mailbox).
   console.log(`[rgs] inquiry ${row.id} from ${row.name} <${row.email}> ${row.phone} ${row.facility} ${row.lights} lights / ${row.rooms} rooms`);
-  redirect(`/${q({ sent: "1" })}#inquiry`);
+  return { sent: true };
 }
 
 /**
