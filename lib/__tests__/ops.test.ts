@@ -90,9 +90,9 @@ test("tasks tick themselves from what was entered, and by hand", () => {
     dryback: 12,
     observations: "Even canopy.",
     zones: [
-      { zone: 1, source: "plant", n: 1, ec: 4, ml: 300 },
-      { zone: 1, source: "plant", n: 2, ec: 4, ml: 300 },
-      { zone: 2, source: "plant", n: 1, ec: 4, ml: 300 },
+      { zone: 1, source: "plant", n: 1, ec: 4, ph: 6, ml: 300 },
+      { zone: 1, source: "plant", n: 2, ec: 4, ph: 6, ml: 300 },
+      { zone: 2, source: "plant", n: 1, ec: 4, ph: 6, ml: 300 },
     ],
   });
   const some = taskStates(DEFAULT_TASKS, { ...base, entries: [e], ticks: new Set([tickKey("r1", "p1", "2026-11-16"), tickKey("r1", "profile", "2026-11-16")]) });

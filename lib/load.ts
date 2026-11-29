@@ -5,8 +5,9 @@ import { notFound, redirect } from "next/navigation";
 import { doorFor, isAdmin, viewerFor, type Viewer } from "./auth";
 import { store } from "./store";
 import { addDays, todayIn, weekStart } from "./dates";
+import { nowOf, runEntries } from "./now";
 import { planOf, type Plan } from "./plan";
-import { evaluateRoom, SEVERITY_RANK, summarize, type Flag } from "./rules";
+import { evaluateRoom, facilitySummary, roomState, SEVERITY_RANK, type Flag, type RoomState, type Summary } from "./rules";
 import type { CalEvent, Checkin, Cycle, Facility, Room } from "./types";
 
 /**
@@ -38,7 +39,14 @@ export type Dashboard = {
   activeCycle: Map<string, Cycle>;
   recent: Map<string, Checkin[]>;
   flags: Flag[];
-  summary: ReturnType<typeof summarize>;
+  /** Counted over the flower rooms with a run on and something to judge (lib/rules.ts facilitySummary). */
+  summary: Summary;
+  /** Flower rooms with no run on. */
+  idle: Room[];
+  /** Flower rooms whose run has nothing entered and nothing owed yet: flipped this morning, say. */
+  waiting: Room[];
+  /** Every room's status, worked out once (lib/rules.ts roomState), so Home, Rooms and the consultant home say the same. */
+  states: Map<string, RoomState>;
   /** Open tasks before today plus everything dated this week. */
   events: CalEvent[];
   weekOf: string;
@@ -65,12 +73,10 @@ export async function loadDashboard(facility: Facility, today: string): Promise<
   const [{ rooms: live, cycles, activeCycle, events, weekOf }, recent] = await Promise.all([loadPlan(facility.id, today), store.recentCheckins(facility.id)]);
   const flags = live
     .flatMap((room) =>
-      evaluateRoom({ room, cycle: activeCycle.get(room.id) ?? null, checkins: recent.get(room.id) ?? [], events, today })
+      evaluateRoom({ room, cycle: activeCycle.get(room.id) ?? null, checkins: recent.get(room.id) ?? [], events, today, timeZone: facility.timezone })
     )
     .sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
-  const summary = summarize(
-    live.filter((r) => r.kind === "flower").map((r) => r.id),
-    flags
-  );
-  return { rooms: live, cycles, activeCycle, recent, flags, summary, events, weekOf };
+  const states = new Map(live.map((room) => [room.id, roomState(room, activeCycle.get(room.id), flags, nowOf(runEntries(room, activeCycle.get(room.id), recent.get(room.id) ?? []), today))]));
+  const { summary, idle, waiting } = facilitySummary(live, (id) => activeCycle.has(id), states, flags);
+  return { rooms: live, cycles, activeCycle, recent, flags, summary, idle, waiting, states, events, weekOf };
 }

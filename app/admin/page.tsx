@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { logout } from "@/app/actions";
 import { loadDemoFacility, setInquiryStatus } from "@/app/f/actions";
+import StatusMark from "@/components/StatusMark";
 import { DEMO_PASSCODE, DEMO_SLUG } from "@/lib/demo";
 import { loadDashboard, requireAdmin } from "@/lib/load";
+import { isCurrent } from "@/lib/now";
 import { store } from "@/lib/store";
-import { todayIn, fmtWhen } from "@/lib/dates";
+import { daysAgo, fmtDayName, todayIn } from "@/lib/dates";
 import { quote, usd } from "@/lib/pricing";
 import { levelOf, SITE } from "@/lib/site";
 
@@ -87,7 +89,21 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           )}
           {boards.map(({ f, d }) => {
             const q = quote(f.lightsTotal, f.flowerRooms);
-            const last = [...d.recent.values()].flat().sort((a, b) => b.at - a.at)[0];
+            const today = todayIn(f.timezone);
+            // The newest entry by the day it is for, not by when it was saved:
+            // a Monday typed in on Saturday is Monday's.
+            const last = [...d.recent.values()].flat().sort((a, b) => b.day.localeCompare(a.day) || b.at - a.at)[0];
+            const s = d.summary;
+            // Green only when a running flower room is in range. An empty or idle
+            // facility, or one whose runs have nothing due yet, is never green,
+            // and a veg room's reading no longer makes it so.
+            const tone = s.missing ? "miss" : s.flagged ? "warn" : s.onTarget ? "ok" : "none";
+            // The flower rooms the three counts leave out, by name when there is one.
+            const named = (rooms: { name: string }[], what: string) => (rooms.length === 0 ? "" : rooms.length === 1 ? `${what} ${rooms[0].name}.` : `${what} ${rooms.length} flower rooms.`);
+            const uncounted = [named(d.idle, "No run in"), named(d.waiting, "Nothing due yet in")].filter(Boolean).join(" ");
+            // Counts left blank at onboarding are stored as 0. A 0 is not a count, and it priced the facility at the lowest tier.
+            const counted = f.flowerRooms > 0 && f.lightsTotal > 0;
+            const counts = [f.flowerRooms ? `${f.flowerRooms} flower room${f.flowerRooms === 1 ? "" : "s"}` : "", f.lightsTotal ? `${f.lightsTotal} light${f.lightsTotal === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
             return (
               <li key={f.id} className="card p-5">
                 <div className="flex items-start justify-between gap-3">
@@ -96,14 +112,25 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
                       {f.name}
                     </Link>
                     <p className="text-xs text-muted">
-                      {f.flowerRooms} flower rooms · {f.lightsTotal} lights{levelOf(f.level) ? ` · ${levelOf(f.level)!.name} level` : " · level not set"}
+                      {counts || "Room and light counts not filled in"}
+                      {levelOf(f.level) ? ` · ${levelOf(f.level)!.name} level` : " · level not set"}
                     </p>
                     <p className="text-xs text-muted">
-                      {q.tier.name}, {usd(q.tier.monthly)}
-                      {q.tier.open ? "+" : ""} a month
+                      {counted ? (
+                        <>
+                          {q.tier.name}, {usd(q.tier.monthly)}
+                          {q.tier.open ? "+" : ""} a month
+                        </>
+                      ) : (
+                        "The tier is worked out once the counts are in"
+                      )}
                     </p>
                   </div>
-                  <span className={`dot mt-2 ${d.summary.missing ? "dot-miss" : d.summary.flagged ? "dot-warn" : "dot-ok"}`} aria-hidden="true" />
+                  <StatusMark
+                    tone={tone}
+                    label={tone === "none" ? "Nothing to judge yet" : tone === "miss" ? "A room missed an entry" : tone === "warn" ? "A room needs a look" : "Every room on target"}
+                    className="mt-1.5"
+                  />
                 </div>
                 <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
                   <div className="rounded-lg bg-ink px-2 py-2">
@@ -119,7 +146,20 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
                     <dd className={`font-display text-xl font-bold ${d.summary.missing ? "text-miss" : "text-bone"}`}>{d.summary.missing}</dd>
                   </div>
                 </dl>
-                <p className="mt-3 text-xs text-muted">{last ? `Last check-in ${fmtWhen(last.at, f.timezone)}.` : "No check-ins yet."}</p>
+                {!d.rooms.some((r) => r.kind === "flower") ? (
+                  <Link href={`/f/${f.slug}/rooms/new`} className="mt-2 inline-block py-1 text-xs text-muted underline decoration-1 underline-offset-2 hover:text-flare">
+                    No flower rooms yet.
+                  </Link>
+                ) : (
+                  uncounted && (
+                    <Link href={`/f/${f.slug}/rooms`} className="mt-2 inline-block py-1 text-xs text-muted underline decoration-1 underline-offset-2 hover:text-flare">
+                      {uncounted}
+                    </Link>
+                  )
+                )}
+                <p className="mt-2 text-xs text-muted">
+                  {last ? `Latest entry ${fmtDayName(last.day, today)}${isCurrent(last.day, today) ? "" : `, ${daysAgo(last.day, today)}`}.` : "No entries yet."}
+                </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Link href={`/f/${f.slug}`} className="btn-small">
                     Open

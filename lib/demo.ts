@@ -470,7 +470,7 @@ export async function seedDemo(q: Querier, today: string): Promise<string> {
   const evNext = (await rows(`SELECT data FROM events WHERE facility_id = $1 AND date >= $2 AND date <= $3`, [facility.id, addDays(weekEnd, 1), addDays(weekEnd, 7)])) as CalEvent[];
   const recent = (await rows(`SELECT data FROM checkins WHERE facility_id = $1 AND day <= $2 ORDER BY day DESC, at DESC`, [facility.id, weekEnd])) as Checkin[];
   const flags = rooms.flatMap((room) =>
-    evaluateRoom({ room, cycle: cycles.find((c) => c.roomId === room.id) ?? null, checkins: recent.filter((c) => c.roomId === room.id).slice(0, 4), events: [], today: weekEnd })
+    evaluateRoom({ room, cycle: cycles.find((c) => c.roomId === room.id) ?? null, checkins: recent.filter((c) => c.roomId === room.id).slice(0, 8), events: [], today: weekEnd, timeZone: facility.timezone })
   );
   const draft = draftReport({ weekOf, rooms, cycles, checkins: inWeek, events: evWeek, upcoming: evNext, flags, calls: [note] });
   // The note says what the exceptions say. Flower 04 goes quiet six days

@@ -130,8 +130,16 @@ export default async function Profile({ params, searchParams }: Params & Search)
       <p className="eyebrow">Facility profile</p>
       <h1 className="mt-2 text-3xl sm:text-4xl">{f.name}</h1>
       <p className="mt-2 text-sm text-muted">
-        Sign-in name <code className="rounded bg-ink-panel px-1.5 py-0.5 text-bone">{f.slug}</code>. Tier by current counts: {qte.tier.name}, {usd(qte.tier.monthly)}
-        {qte.tier.open ? "+" : ""} a month.
+        Sign-in name <code className="rounded bg-ink-panel px-1.5 py-0.5 text-bone">{f.slug}</code>.{" "}
+        {/* Counts left blank are stored as 0, which priced the facility at the lowest tier. */}
+        {f.flowerRooms > 0 && f.lightsTotal > 0 ? (
+          <>
+            Tier by current counts: {qte.tier.name}, {usd(qte.tier.monthly)}
+            {qte.tier.open ? "+" : ""} a month.
+          </>
+        ) : (
+          "The tier is worked out once the flower rooms and lights are filled in."
+        )}
       </p>
 
       {sp.saved === "created" && <Notice className="mt-6">Facility created. Fill in the profile, then add the rooms.</Notice>}

@@ -573,7 +573,8 @@ export async function saveCheckin(fd: FormData): Promise<void> {
     if (old && old !== checkin.photoUrl && old !== checkin.sheetUrl) await dropStored(old);
   }
   revalidatePath(base, "layout");
-  redirect(`${base}/rooms/${room.id}${q({ saved: "checkin" })}#tasks`);
+  // A day caught up later says which day it was, beside the week it landed in.
+  redirect(`${base}/rooms/${room.id}${q({ saved: "checkin", day: day !== today ? day : undefined })}#tasks`);
 }
 
 /* ------------------------------ the canopy video ------------------------------ */
@@ -688,7 +689,12 @@ export async function toggleTask(fd: FormData): Promise<void> {
   const day = str(fd, "day", 10) || today;
   const period = task && isISODate(day) && day <= today ? periodFor(task, day) : null;
   if (!task || !period) redirect(back);
-  await store.toggleTick({ id: tickKey(room.id, task.id, period), facilityId: facility.id, roomId: room.id, taskId: task.id, period, at: Date.now(), by: viewer });
+  const tick = { id: tickKey(room.id, task.id, period), facilityId: facility.id, roomId: room.id, taskId: task.id, period, at: Date.now(), by: viewer };
+  // The boxes post the state they want, so a double press cannot undo itself.
+  // A page drawn before that sends nothing, and toggles as it always did.
+  const want = str(fd, "done", 1);
+  if (want === "1" || want === "0") await store.setTick(tick, want === "1");
+  else await store.toggleTick(tick);
   revalidatePath(base, "layout");
   redirect(back);
 }

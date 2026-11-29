@@ -50,7 +50,7 @@ export const AUTO_LABEL: Record<TaskTemplate["auto"], string> = {
   photo: "Ticks when a canopy video or photo is uploaded",
   notes: "Ticks when observations are written",
   substrate: "Ticks when dryback is entered or a substrate export is uploaded",
-  assigned: "Ticks when nothing assigned to the room is still open",
+  assigned: "Ticks when nothing assigned to the grower in this room is still open",
 };
 
 const isWeekday = (day: string) => {
@@ -67,24 +67,34 @@ export function periodFor(task: TaskTemplate, day: string): string | null {
 
 /* ------------------------------ runoff by zone ------------------------------ */
 
-const complete = (r: ZoneRead) => r.ml !== undefined && (r.ml === 0 || r.ec !== undefined);
+// The line asks for "runoff EC, pH and volume", so a read is all three. A
+// read of zero volume needs neither EC nor pH: there was nothing to measure.
+const complete = (r: ZoneRead) => r.ml !== undefined && (r.ml === 0 || (r.ec !== undefined && r.ph !== undefined));
+const noPh = (r: ZoneRead) => r.ml !== undefined && r.ml > 0 && r.ec !== undefined && r.ph === undefined;
 
-/**
- * A zone is read when two plants in it have a volume and an EC, or one
- * whole-row collection does. A read of zero volume counts with no EC: his
- * sheet says to write 0 and never leave a reading unexplained.
- */
-export function zonesDone(room: Room, entry: Checkin | undefined): { done: number; total: number } {
+function zonesWhere(room: Room, entry: Checkin | undefined, ok: (r: ZoneRead) => boolean): number {
   const total = Math.max(1, Math.floor(room.feedZones ?? 1));
-  if (!entry?.zones?.length) return { done: 0, total };
+  if (!entry?.zones?.length) return 0;
   let done = 0;
   for (let z = 1; z <= total; z++) {
-    const reads = entry.zones.filter((r) => r.zone === z);
-    const plants = reads.filter((r) => r.source === "plant" && complete(r)).length;
-    const rows = reads.filter((r) => r.source === "row" && complete(r)).length;
-    if (plants >= 2 || rows >= 1) done++;
+    const reads = entry.zones.filter((r) => r.zone === z && ok(r));
+    if (reads.filter((r) => r.source === "plant").length >= 2 || reads.some((r) => r.source === "row")) done++;
   }
-  return { done, total };
+  return done;
+}
+
+/**
+ * A zone is read when two plants in it have a volume, an EC and a pH, or one
+ * whole-row collection does. A read of zero volume counts with no EC or pH:
+ * his sheet says to write 0 and never leave a reading unexplained.
+ */
+export function zonesDone(room: Room, entry: Checkin | undefined): { done: number; total: number } {
+  return { done: zonesWhere(room, entry, complete), total: Math.max(1, Math.floor(room.feedZones ?? 1)) };
+}
+
+/** Zones that would be read but for the pH: a volume and an EC with no pH. */
+export function zonesShortOfPh(room: Room, entry: Checkin | undefined): number {
+  return zonesWhere(room, entry, (r) => complete(r) || noPh(r)) - zonesWhere(room, entry, complete);
 }
 
 /** The single runoff figures a check-in carries are the averages of its zone reads. */
@@ -134,9 +144,11 @@ export function taskStates(tasks: TaskTemplate[], ctx: TaskContext): TaskState[]
         auto = entries.some((e) => e.tempF !== undefined && e.rh !== undefined) || uploads.some((u) => u.kind === "environment");
         break;
       case "runoff": {
-        const best = entries.map((e) => zonesDone(ctx.room, e)).sort((a, b) => b.done - a.done)[0] ?? zonesDone(ctx.room, undefined);
+        const best = entries.map((e) => ({ ...zonesDone(ctx.room, e), noPh: zonesShortOfPh(ctx.room, e) })).sort((a, b) => b.done - a.done || b.noPh - a.noPh)[0] ?? { ...zonesDone(ctx.room, undefined), noPh: 0 };
         auto = best.done >= best.total;
-        if (!auto && best.done > 0) hint = `${best.done} of ${best.total} zones`;
+        // Every zone read but for the pH: say that, not "0 of 2 zones".
+        if (!auto && best.noPh > 0 && best.done + best.noPh >= best.total) hint = `pH missing in ${best.noPh} zone${best.noPh === 1 ? "" : "s"}`;
+        else if (!auto && best.done > 0) hint = `${best.done} of ${best.total} zones`;
         // A photo of the paper sheet is the day's runoff handed in (Jake,
         // 2026-11-27: "Enter as a picture from printable sheet"). It ticks the
         // line. Nobody can tell from here which zones are on it, so the tick
@@ -154,7 +166,9 @@ export function taskStates(tasks: TaskTemplate[], ctx: TaskContext): TaskState[]
         auto = entries.some((e) => e.observations.trim().length > 0);
         break;
       case "substrate":
-        auto = entries.some((e) => e.dryback !== undefined || e.substrateWc !== undefined) || uploads.some((u) => u.kind === "substrate");
+        // A water content on its own is not a dryback observation; the line
+        // and its label ask for the dryback, or an export from the substrate sensors.
+        auto = entries.some((e) => e.dryback !== undefined) || uploads.some((u) => u.kind === "substrate");
         break;
       case "assigned":
         auto = ctx.openAssigned === 0;

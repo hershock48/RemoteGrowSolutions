@@ -80,7 +80,11 @@ export default async function Shell({
   // The grower's prompt. Loaded through the request cache, so a page that
   // already asked for the board pays nothing for this.
   const list = viewer === "client" && openToday ? await loadChecklist(facility.id, todayIn(facility.timezone)) : null;
-  const { open, total } = openByRoom(list?.rooms ?? []);
+  const { open, total: inRooms } = openByRoom(list?.rooms ?? []);
+  // The grower's own items for the whole facility (a call's action items,
+  // mostly) belong to no room's list, so they get their own place on the line.
+  const facilityDue = list?.facilityDue ?? 0;
+  const total = inRooms + facilityDue;
 
   return (
     <>
@@ -176,6 +180,15 @@ export default async function Shell({
                 {r.name} <span className="font-normal text-muted">{r.n}</span>
               </Link>
             ))}
+            {facilityDue > 0 && (
+              <Link
+                href={`${base}#facility-dates`}
+                aria-label={`Facility, ${facilityDue} open`}
+                className="-mx-2 -my-2 shrink-0 px-2 py-3.5 font-semibold text-bone hover:text-flare focus-visible:outline-offset-[-2px]"
+              >
+                Facility <span className="font-normal text-muted">{facilityDue}</span>
+              </Link>
+            )}
           </ScrollCue>
         </aside>
       )}

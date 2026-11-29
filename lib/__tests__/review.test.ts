@@ -45,7 +45,7 @@ test("rules: a later partial entry does not hide an earlier reading that is out 
   const ec = flags.find((f) => f.code === "runoff-ec");
   assert.ok(ec, "the runoff EC flag is still raised");
   assert.equal(ec!.day, "2026-11-13", "and it names the day the reading came from");
-  assert.equal(nowOf(checkins).runoffEc, 5.4, "the gauges read the same value");
+  assert.equal(nowOf(checkins, "2026-11-14").runoffEc?.v, 5.4, "the gauges read the same value");
 });
 
 test("rules: a reading older than a week before the newest entry no longer speaks for the room", () => {

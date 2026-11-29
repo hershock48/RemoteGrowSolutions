@@ -36,8 +36,10 @@ summary:focus-visible,
   @apply mx-auto w-full max-w-content px-5 sm:px-8;
 }
 
+/* font-sans because a card title that is a heading would otherwise take the
+   display face from the h1, h2, h3 rule above. */
 .eyebrow {
-  @apply text-[11px] font-semibold uppercase tracking-[0.2em] text-flare;
+  @apply font-sans text-[11px] font-semibold uppercase tracking-[0.2em] text-flare;
 }
 
 .btn {

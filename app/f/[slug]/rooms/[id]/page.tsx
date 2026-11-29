@@ -21,9 +21,9 @@ import { loadBoard } from "@/lib/board";
 import { FIRST_DAY, firstParam, LAST_DAY, laterOnRoom } from "@/lib/calendar";
 import { requireFacility } from "@/lib/load";
 import { store } from "@/lib/store";
-import { addDays, diffDays, flowerDay, fmtDay, fmtDayName, fmtShortDate, fmtWhen, isISODate, minutesNowIn } from "@/lib/dates";
-import { nowOf } from "@/lib/now";
-import { evaluateRoom } from "@/lib/rules";
+import { addDays, daysAgo, diffDays, flowerDay, fmtDay, fmtDayName, fmtShortDate, fmtWhen, isISODate, minutesNowIn } from "@/lib/dates";
+import { nowOf, runEntries as currentRun, type Reading } from "@/lib/now";
+import { evaluateRoom, roomState } from "@/lib/rules";
 import { RUN_ERR_FIELD, runErrText, type RunField } from "@/lib/runs";
 import { buildSchedule, isLit, parseHHMM } from "@/lib/schedule";
 import { drybackSeries, ecSeries, exportsForRoom, exportsOfRun, lastRunOfStrain, MIN_SPAN, ownHarvest, rhSeries, runDays, runoffSeries, runReadings, tempSeries, withRunTargets } from "@/lib/series";
@@ -93,7 +93,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
     store.rooms(facility.id),
   ]);
   const rb = board?.rooms.find((r) => r.room.id === room.id) ?? null;
-  const flags = evaluateRoom({ room, cycle, checkins, events: open, today }).filter((f) => f.severity !== "info");
+  const flags = evaluateRoom({ room, cycle, checkins, events: open, today, timeZone: facility.timezone }).filter((f) => f.severity !== "info");
   const base = `/f/${facility.slug}`;
   const here = `${base}/rooms/${room.id}`;
   const runHref = (id: string) => `${here}/runs/${id}`;
@@ -143,7 +143,10 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
     },
   ];
   const co2: Series[] = [{ name: "CO₂ ppm", slot: "fourth", band: jt.co2, dots: true, minSpan: MIN_SPAN.co2, points: rs.filter((r) => r.c.co2 !== undefined).map((r) => ({ x: r.day, y: r.c.co2! })) }];
-  const now = nowOf(checkins);
+  // The rings read this run only, each reading with its own day (lib/now.ts).
+  const now = nowOf(currentRun(room, cycle, checkins), today);
+  const from = (r?: Reading) => (!r ? undefined : !r.current ? `${fmtShortDate(r.day, today)}, ${daysAgo(r.day, today)}` : r.day !== now.day ? fmtShortDate(r.day, today) : undefined);
+  const ring = (r?: Reading) => ({ value: r?.v, stale: r ? !r.current : undefined, from: from(r) });
   const weeks = Math.max(1, Math.ceil(total / 7));
   const week = day ? Math.min(weeks, Math.ceil(day / 7)) : 0;
   const built = buildSchedule(room.schedule, room.emittersPerPlant, room.emitterGph, room.containerGal);
@@ -156,7 +159,9 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
   // "None yet" is an answer on the profile, never the name of a platform.
   const platform = room.sensorPlatform && room.sensorPlatform !== "None yet" ? room.sensorPlatform : "";
   const live = sensors.find((s) => s.liveUrl && room.sensorPlatform && s.platform.toLowerCase() === room.sensorPlatform.toLowerCase()) ?? sensors.find((s) => s.liveUrl);
-  const tone = !cycle ? "none" : flags.some((f) => f.severity === "missing") ? "miss" : flags.length ? "warn" : "ok";
+  // The same status as the room's card on Home and its row on Rooms. The drawing has no grey of its own, so an old reading draws plain.
+  const state = roomState(room, cycle, flags, now);
+  const tone = state.tone === "stale" ? "none" : state.tone;
 
   // Scheduled items for this room: everything open, plus what was closed in the last week.
   const items = new Map<string, CalEvent>();
@@ -291,18 +296,18 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <p className="eyebrow">Latest readings</p>
           <span className="text-xs text-muted">
-            {now.day ? `Entered ${fmtDay(now.day)}` : "Nothing entered yet"}. Green is inside the setpoint, yellow is outside it.
+            {now.day ? `Newest entry ${fmtShortDate(now.day, today)}` : room.kind !== "flower" ? "Nothing entered yet" : !cycle ? "No run on, so no current readings" : "Nothing entered in this run yet"}. Green is inside the setpoint, yellow is outside it, grey with a date is too old to count.
           </span>
         </div>
         <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-4 xl:grid-cols-8">
-          <Gauge label="Temp" unit="°F" value={now.tempF} range={t.tempF} />
-          <Gauge label="RH" unit="%" value={now.rh} range={t.rh} />
-          <Gauge label="VPD" unit="kPa" value={now.vpd} range={t.vpd} digits={2} />
-          <Gauge label="CO₂" unit="ppm" value={now.co2} range={t.co2} />
-          <Gauge label="Substrate WC" unit="%" value={now.substrateWc} />
-          <Gauge label="Substrate EC" unit="mS/cm" value={now.substrateEc} />
-          <Gauge label="Runoff EC" unit="mS/cm" value={now.runoffEc} ceiling={t.runoffEcMax} />
-          <Gauge label="Runoff" unit="%" value={now.runoffPct} range={t.runoffPct} digits={1} />
+          <Gauge label="Temp" unit="°F" {...ring(now.tempF)} range={t.tempF} />
+          <Gauge label="RH" unit="%" {...ring(now.rh)} range={t.rh} />
+          <Gauge label="VPD" unit="kPa" {...ring(now.vpd)} range={t.vpd} digits={2} />
+          <Gauge label="CO₂" unit="ppm" {...ring(now.co2)} range={t.co2} />
+          <Gauge label="Substrate WC" unit="%" {...ring(now.substrateWc)} />
+          <Gauge label="Substrate EC" unit="mS/cm" {...ring(now.substrateEc)} />
+          <Gauge label="Runoff EC" unit="mS/cm" {...ring(now.runoffEc)} ceiling={t.runoffEcMax} />
+          <Gauge label="Runoff" unit="%" {...ring(now.runoffPct)} range={t.runoffPct} digits={1} />
         </div>
       </section>
 
@@ -379,7 +384,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
             </span>
           )}
         </div>
-        {sp.saved && WHERE[sp.saved] === "tasks" && <Note text={MESSAGES[sp.saved]} />}
+        {sp.saved && WHERE[sp.saved] === "tasks" && <Note text={sp.saved === "checkin" && isISODate(sp.day) && sp.day < today ? `Saved the entry for ${fmtDayName(sp.day, today)}.` : MESSAGES[sp.saved]} />}
         {sp.err && WHERE[sp.err] === "tasks" && <Note text={ERRORS[sp.err]} bad />}
         {rb ? (
           <div className="mt-4 grid gap-6 lg:grid-cols-[1fr_1.1fr]">
@@ -394,7 +399,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
               <div className="card min-w-0 p-4 sm:p-5">
                 <h3 className="text-sm font-semibold uppercase tracking-[0.14em] text-muted">Week of {fmtDay(rb.week[0].day)}</h3>
                 <div className="mt-2">
-                  <WeekGrid week={rb.week} today={today} />
+                  <WeekGrid week={rb.week} today={today} slug={facility.slug} roomId={room.id} back={`${here}#tasks`} />
                 </div>
               </div>
             </div>

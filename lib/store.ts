@@ -475,6 +475,12 @@ export const store = {
     await d.query(`INSERT INTO task_ticks (id, facility_id, room_id, period, data) VALUES ($1, $2, $3, $4, $5::jsonb) ON CONFLICT (id) DO NOTHING`, [t.id, t.facilityId, t.roomId, t.period, j(t)]);
     return true;
   },
+  /** Put a hand tick in the state wanted. Sent twice, it lands in the same place. */
+  async setTick(t: TaskTick, on: boolean): Promise<void> {
+    const d = await db();
+    if (!on) await d.query(`DELETE FROM task_ticks WHERE id = $1`, [t.id]);
+    else await d.query(`INSERT INTO task_ticks (id, facility_id, room_id, period, data) VALUES ($1, $2, $3, $4, $5::jsonb) ON CONFLICT (id) DO NOTHING`, [t.id, t.facilityId, t.roomId, t.period, j(t)]);
+  },
 
   /* sensor exports */
   async saveSeries(s: SensorSeries) {
@@ -486,14 +492,26 @@ export const store = {
     const { rows } = await d.query(`SELECT data FROM sensor_series WHERE room_id = $1 ORDER BY uploaded_at DESC LIMIT $2`, [roomId, limit]);
     return rows.map((r) => r.data as SensorSeries);
   },
-  /** Who uploaded what and when, without the points: enough to tick a task. */
-  async seriesSince(facilityId: string, sinceMs: number): Promise<{ roomId: string; kind: SensorSeries["kind"]; uploadedAt: number }[]> {
+  /**
+   * Who uploaded what and when, and the days its readings fall on, without the
+   * points: enough to tick a task. A series' times are wall-clock ms, so a
+   * reading's day is its time divided down to whole days.
+   */
+  async seriesSince(facilityId: string, sinceMs: number): Promise<{ roomId: string; kind: SensorSeries["kind"]; uploadedAt: number; days: string[] }[]> {
     const d = await db();
     const { rows } = await d.query(
-      `SELECT room_id, uploaded_at, data->>'kind' AS kind FROM sensor_series WHERE facility_id = $1 AND uploaded_at >= $2`,
+      `SELECT room_id, uploaded_at, data->>'kind' AS kind,
+        (SELECT json_agg(DISTINCT floor((x #>> '{}')::numeric / 86400000)) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(data->'t') = 'array' THEN data->'t' ELSE '[]'::jsonb END) x WHERE jsonb_typeof(x) = 'number') AS days
+       FROM sensor_series WHERE facility_id = $1 AND uploaded_at >= $2`,
       [facilityId, sinceMs]
     );
-    return rows.map((r) => ({ roomId: String(r.room_id), kind: r.kind as SensorSeries["kind"], uploadedAt: Number(r.uploaded_at) }));
+    const day = (n: unknown) => new Date(Number(n) * 86_400_000).toISOString().slice(0, 10);
+    return rows.map((r) => ({
+      roomId: String(r.room_id),
+      kind: r.kind as SensorSeries["kind"],
+      uploadedAt: Number(r.uploaded_at),
+      days: (Array.isArray(r.days) ? r.days : []).filter((n) => Number.isFinite(Number(n))).map(day),
+    }));
   },
   /**
    * Each export's first and last reading, newest upload first, without the

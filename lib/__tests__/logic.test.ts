@@ -84,12 +84,17 @@ const ci = (day: string, extra: Partial<Checkin>): Checkin => ({
   ...extra,
 });
 
+// Every weekday from Thursday Oct 29 to Tuesday Nov 3 entered and on target,
+// so a test about one day's readings is not also about the days before it:
+// since 2026-11-28 each weekday missed in the last week counts on its own.
+const week = ["2026-11-03", "2026-11-02", "2026-10-30", "2026-10-29"].map((d) => ci(d, { tempF: 79, rh: 60 }));
+
 test("rules flag runoff, EC, temperature, missing and overdue against the room's own targets", () => {
   const flags = evaluateRoom({
     room,
     cycle,
     today: "2026-11-04",
-    checkins: [ci("2026-11-04", { runoffPct: 25, runoffEc: 5.2, tempF: 85, rh: 58 })],
+    checkins: [ci("2026-11-04", { runoffPct: 25, runoffEc: 5.2, tempF: 85, rh: 58 }), ...week],
     events: [
       { id: "e1", facilityId: "f1", roomId: "r1", date: "2026-11-01", title: "Defoliation", kind: "task", owner: "client", source: "manual", createdBy: "rgs", createdAt: 0 },
     ],
@@ -99,7 +104,7 @@ test("rules flag runoff, EC, temperature, missing and overdue against the room's
 });
 
 test("rules: a quiet room on target produces no flags, and a stale room is missing", () => {
-  const ok = evaluateRoom({ room, cycle, today: "2026-11-04", checkins: [ci("2026-11-03", { runoffPct: 12, runoffEc: 4.0, tempF: 79, rh: 60 })], events: [] });
+  const ok = evaluateRoom({ room, cycle, today: "2026-11-04", checkins: [ci("2026-11-03", { runoffPct: 12, runoffEc: 4.0, tempF: 79, rh: 60 }), ...week.slice(1)], events: [] });
   assert.deepEqual(ok, []);
   const stale = evaluateRoom({ room, cycle, today: "2026-11-10", checkins: [ci("2026-11-03", { runoffPct: 12 })], events: [] });
   assert.equal(stale[0].severity, "missing");
@@ -112,7 +117,7 @@ test("rules: drift is info only when the latest reading is still inside the targ
     room,
     cycle,
     today: "2026-11-04",
-    checkins: [ci("2026-11-04", { runoffPct: 19 }), ci("2026-11-02", { runoffPct: 11 }), ci("2026-10-31", { runoffPct: 12 }), ci("2026-10-29", { runoffPct: 13 })],
+    checkins: [ci("2026-11-04", { runoffPct: 19 }), ci("2026-11-03", { tempF: 79 }), ci("2026-11-02", { runoffPct: 11 }), ci("2026-10-31", { runoffPct: 12 }), ci("2026-10-30", { tempF: 79 }), ci("2026-10-29", { runoffPct: 13 })],
     events: [],
   });
   assert.equal(flags.length, 1);

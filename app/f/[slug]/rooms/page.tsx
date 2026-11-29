@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Shell from "@/components/Shell";
+import StatusMark from "@/components/StatusMark";
 import { loadBoard } from "@/lib/board";
 import { requireFacility } from "@/lib/load";
-import { nowOf } from "@/lib/now";
+import { nowOf, runEntries, type Reading } from "@/lib/now";
 import { store } from "@/lib/store";
-import { flowerDay } from "@/lib/dates";
+import { daysAgo, flowerDay, fmtShortDate } from "@/lib/dates";
 import { runDays } from "@/lib/series";
 import { tally } from "@/lib/tasks";
 import type { Range } from "@/lib/types";
@@ -20,6 +21,11 @@ export const metadata: Metadata = { title: "Rooms" };
  *
  * Two columns are deliberately absent, by his note of 2026-11-04: runoff
  * percentage and genetics. Both live on the room's own page.
+ *
+ * Each value is the newest of its reading in the room's current run
+ * (lib/now.ts). One older than the last day an entry was due is grey with its
+ * date, and the status beside it never says "In range". On a phone the room,
+ * its status and Enter data stay put at the left while the readings scroll.
  */
 
 const outside = (v: number | undefined, r?: Range) => v !== undefined && !!r && (v < r[0] || v > r[1]);
@@ -55,11 +61,15 @@ export default async function Rooms({ params }: { params: Promise<{ slug: string
         </div>
       </div>
 
-      <div className="relative mt-8 overflow-x-auto" tabIndex={0} role="region" aria-label="Rooms table, scrolls sideways on a phone">
-        <table className="tbl min-w-[860px]">
+      {/* From 768 the table fits, so the line would promise a scroll that never comes. */}
+      <p className="mt-8 text-xs text-muted md:hidden">The readings scroll sideways.</p>
+      <div className="relative mt-2 overflow-x-auto md:mt-8" tabIndex={0} role="region" aria-label="Rooms table, scrolls sideways on a phone">
+        <table className="tbl lg:min-w-[860px]">
           <thead>
             <tr>
-              <th scope="col">Room</th>
+              <th scope="col" className="sticky left-0 z-10 bg-ink lg:static lg:bg-transparent">
+                Room
+              </th>
               <th scope="col">Day</th>
               <th scope="col">Temp °F</th>
               <th scope="col">RH %</th>
@@ -68,8 +78,10 @@ export default async function Rooms({ params }: { params: Promise<{ slug: string
               <th scope="col">WC %</th>
               <th scope="col">Runoff EC</th>
               <th scope="col">Tasks</th>
-              <th scope="col">Status</th>
-              <th scope="col">
+              <th scope="col" className="hidden lg:table-cell">
+                Status
+              </th>
+              <th scope="col" className="hidden lg:table-cell">
                 <span className="sr-only">Enter data</span>
               </th>
             </tr>
@@ -84,37 +96,66 @@ export default async function Rooms({ params }: { params: Promise<{ slug: string
             )}
             {d.rooms.map((r) => {
               const c = d.activeCycle.get(r.id);
-              const now = nowOf(d.recent.get(r.id) ?? []);
+              const now = nowOf(runEntries(r, c, d.recent.get(r.id) ?? []), today);
               const t = r.targets;
-              const flags = d.flags.filter((f) => f.roomId === r.id && f.severity !== "info");
-              const stale = flags.some((f) => f.severity === "missing");
               const rb = board.rooms.find((x) => x.room.id === r.id);
               const tasks = rb ? tally(rb.today) : null;
-              const status = !c && r.kind === "flower" ? { dot: "dot-info", word: "No run" } : r.kind !== "flower" && now.day === undefined ? { dot: "dot-info", word: "Advisory" } : now.day === undefined ? { dot: "dot-miss", word: "No data" } : stale ? { dot: "dot-miss", word: "No recent data" } : flags.length ? { dot: "dot-warn", word: "Out of range" } : { dot: "dot-ok", word: "In range" };
-              const cell = (v: number | undefined, bad: boolean, digits?: number) => <td className={v === undefined ? "!text-muted" : bad ? "font-semibold !text-warn" : ""}>{v === undefined ? "·" : show(v, digits)}</td>;
+              const state = d.states.get(r.id) ?? { tone: "none" as const, word: "" };
+              const status = <StatusMark tone={state.tone} label={state.word} showLabel className="whitespace-nowrap" />;
+              const cell = (v: Reading | undefined, bad: boolean, digits?: number) =>
+                !v ? (
+                  <td className="!text-muted">
+                    <span aria-hidden="true">·</span>
+                    <span className="sr-only">no reading this week</span>
+                  </td>
+                ) : !v.current ? (
+                  <td className="whitespace-nowrap !text-muted">
+                    {show(v.v, digits)}
+                    <span className="block text-[11px] leading-tight">{fmtShortDate(v.day, today)}</span>
+                    <span className="sr-only">, {daysAgo(v.day, today)}, too old to count</span>
+                  </td>
+                ) : bad ? (
+                  <td className="whitespace-nowrap font-semibold !text-warn">
+                    <span className="inline-flex items-center gap-1">
+                      <StatusMark tone="warn" label="outside the setpoint," size={10} />
+                      {show(v.v, digits)}
+                    </span>
+                  </td>
+                ) : (
+                  <td>{show(v.v, digits)}</td>
+                );
               return (
                 <tr key={r.id}>
-                  <th scope="row" className="whitespace-nowrap !border-line/70 !py-2.5 !text-sm !font-normal !normal-case !tracking-normal">
-                    <Link href={`${base}/rooms/${r.id}`} className="font-semibold text-bone hover:text-flare">
+                  {/* Long names wrap: a 57-character name pushed Enter data off the table at 1440. */}
+                  <th scope="row" className="sticky left-0 z-10 max-w-[11rem] bg-ink !border-line/70 !py-2.5 !text-sm !font-normal !normal-case !tracking-normal sm:max-w-[16rem] lg:static lg:max-w-[18rem] lg:bg-transparent">
+                    <Link href={`${base}/rooms/${r.id}`} className="font-semibold text-bone [overflow-wrap:anywhere] hover:text-flare">
                       {r.name}
                     </Link>
                     <span className="ml-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">{r.kind === "mom" ? "mother" : r.kind}</span>
+                    <span className="mt-1.5 block text-xs lg:hidden">{status}</span>
+                    <Link href={`${base}/checkin?room=${r.id}`} className="btn-small mt-2 whitespace-nowrap lg:hidden" aria-label={`Enter data for ${r.name}`}>
+                      Enter data
+                    </Link>
                   </th>
                   <td className="whitespace-nowrap text-muted">{c ? `${flowerDay(c.flipDate, today) ?? 0} of ${runDays(r, c)}` : ""}</td>
-                  {cell(now.tempF, outside(now.tempF, t.tempF))}
-                  {cell(now.rh, outside(now.rh, t.rh))}
-                  {cell(now.vpd, outside(now.vpd, t.vpd), 2)}
-                  {cell(now.co2, outside(now.co2, t.co2))}
+                  {cell(now.tempF, outside(now.tempF?.v, t.tempF))}
+                  {cell(now.rh, outside(now.rh?.v, t.rh))}
+                  {cell(now.vpd, outside(now.vpd?.v, t.vpd), 2)}
+                  {cell(now.co2, outside(now.co2?.v, t.co2))}
                   {cell(now.substrateWc, false)}
-                  {cell(now.runoffEc, now.runoffEc !== undefined && t.runoffEcMax !== undefined && now.runoffEc > t.runoffEcMax)}
+                  {/* A runoff handed in as the sheet photo has no number to show, and is not "no reading". */}
+                  {now.sheet && !now.runoffEc?.current ? (
+                    <td className="whitespace-nowrap !text-muted">
+                      sheet photo
+                      {!now.sheet.current && <span className="block text-[11px] leading-tight">{fmtShortDate(now.sheet.day, today)}</span>}
+                      {!now.sheet.current && <span className="sr-only">, {daysAgo(now.sheet.day, today)}, too old to count</span>}
+                    </td>
+                  ) : (
+                    cell(now.runoffEc, now.runoffEc !== undefined && t.runoffEcMax !== undefined && now.runoffEc.v > t.runoffEcMax)
+                  )}
                   <td className="whitespace-nowrap text-muted">{tasks ? `${tasks.done}/${tasks.total}` : ""}</td>
-                  <td className="whitespace-nowrap">
-                    <span className="flex items-center gap-2">
-                      <span className={`dot ${status.dot}`} aria-hidden="true" />
-                      {status.word}
-                    </span>
-                  </td>
-                  <td className="text-right">
+                  <td className="hidden lg:table-cell">{status}</td>
+                  <td className="hidden text-right lg:table-cell">
                     <Link href={`${base}/checkin?room=${r.id}`} className="btn-small whitespace-nowrap" aria-label={`Enter data for ${r.name}`}>
                       Enter data
                     </Link>
@@ -125,7 +166,9 @@ export default async function Rooms({ params }: { params: Promise<{ slug: string
           </tbody>
         </table>
       </div>
-      <p className="mt-3 text-xs text-muted">The latest value entered for each reading. Yellow is outside that room&apos;s own setpoint. A dot in a cell means nothing has been entered.</p>
+      <p className="mt-3 text-xs text-muted">
+        The newest value of each reading in the room&apos;s current run. Yellow with a triangle is outside that room&apos;s own setpoint. Grey with a date is older than the last day an entry was due, so it does not count. A dot means no reading in the week before the room&apos;s newest entry. Sheet photo means the runoff came in on the photo of the paper sheet, which has no number to judge.
+      </p>
 
       {archived.length > 0 && (
         <p className="mt-6 text-sm text-muted">
