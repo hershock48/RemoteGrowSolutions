@@ -213,7 +213,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <p className="eyebrow">Latest readings</p>
           <span className="text-xs text-muted">
-            {now.day ? `Entered ${fmtDay(now.day)}` : "Nothing entered yet"}. Green is inside the setpoint, amber is outside it.
+            {now.day ? `Entered ${fmtDay(now.day)}` : "Nothing entered yet"}. Green is inside the setpoint, yellow is outside it.
           </span>
         </div>
         <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-4 xl:grid-cols-8">

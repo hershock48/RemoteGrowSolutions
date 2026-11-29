@@ -118,7 +118,8 @@ textarea.field {
   @apply border-b-0;
 }
 
-/* The severity dots the dashboard uses. */
+/* The severity dots the dashboard uses. Status shown by a dot alone rests on
+   colour: components/StatusMark draws each state as its own shape too. */
 .dot {
   @apply inline-block h-2.5 w-2.5 shrink-0 rounded-full;
 }
@@ -126,6 +127,14 @@ textarea.field {
 .dot-warn { @apply bg-warn; }
 .dot-miss { @apply bg-miss; }
 .dot-info { @apply bg-muted; }
+
+/* Windows contrast themes replace every background with the page colour, so
+   a dot vanished and a filled button lost its edge. Draw both in the theme's
+   own colours. */
+@media (forced-colors: active) {
+  .dot { background-color: CanvasText; }
+  .btn-primary { outline: 1px solid ButtonText; outline-offset: -1px; }
+}
 
 .pill {
   @apply inline-flex items-center gap-1.5 rounded-full border border-line bg-ink px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted;
@@ -269,9 +278,11 @@ textarea.field {
   --chart-secondary: #F5A83C;
   --chart-third: #8FD17A;
   --chart-fourth: #F0722C;
-  --chart-alert: #FF9E8C;
-  --chart-band: rgba(143, 209, 122, 0.14);
-  --chart-band-solid: rgba(143, 209, 122, 0.35);
+  /* Out of range and inside the setpoint, in the status colours of
+     lib/status.ts (warn and ok), so a chart, a ring and a table agree. */
+  --chart-alert: #FFEF66;
+  --chart-band: rgba(117, 209, 163, 0.14);
+  --chart-band-solid: rgba(117, 209, 163, 0.35);
   --chart-shade: rgba(245, 168, 60, 0.10);
 }
 @media print {
@@ -307,6 +318,10 @@ textarea.field {
   .print-sheet .eyebrow { color: #c9356f !important; }
   .print-sheet .pill { border-color: #e5ded2 !important; color: #5c4d40 !important; background: #fff !important; }
   .print-sheet .dot-warn { background: #d95e27 !important; }
+  /* Status words and StatusMarks on paper: STATUS_PRINT_HEX in lib/status.ts. */
+  .print-sheet .text-ok { color: #11795f !important; }
+  .print-sheet .text-warn { color: #8c6900 !important; }
+  .print-sheet .text-miss { color: #b5244a !important; }
   .print-sheet .tbl th { color: #5c4d40 !important; border-color: #e5ded2 !important; }
   .print-sheet .tbl td { color: #2b1e16 !important; border-color: #e5ded2 !important; }
   .print-footer { display: block; position: fixed; bottom: 0; left: 0; right: 0; font-size: 10px; color: #7f6d5b; border-top: 1px solid #e5ded2; padding-top: 4px; }

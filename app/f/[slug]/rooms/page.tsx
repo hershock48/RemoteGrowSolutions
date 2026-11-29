@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "Rooms" };
  * Every room on one screen, in the shape of the room table on Aroya's
  * dashboard, which Jake named as the reference (2026-11-16): one row a room,
  * one column a reading, a status at the end. A number outside the room's own
- * setpoint is amber; everything else is plain.
+ * setpoint is yellow; everything else is plain.
  *
  * Two columns are deliberately absent, by his note of 2026-11-04: runoff
  * percentage and genetics. Both live on the room's own page.
@@ -120,7 +120,7 @@ export default async function Rooms({ params }: { params: Promise<{ slug: string
           </tbody>
         </table>
       </div>
-      <p className="mt-3 text-xs text-muted">The latest value entered for each reading. Amber is outside that room&apos;s own setpoint. A dot in a cell means nothing has been entered.</p>
+      <p className="mt-3 text-xs text-muted">The latest value entered for each reading. Yellow is outside that room&apos;s own setpoint. A dot in a cell means nothing has been entered.</p>
 
       {archived.length > 0 && (
         <p className="mt-6 text-sm text-muted">

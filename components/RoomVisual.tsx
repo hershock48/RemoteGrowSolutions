@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { STATUS_HEX } from "@/lib/status";
 import type { Room } from "@/lib/types";
 
 /**
@@ -90,7 +91,7 @@ export default function RoomVisual({
     const [x2, y2] = xy(...b);
     return { x1: x1.toFixed(1), y1: y1.toFixed(1), x2: x2.toFixed(1), y2: y2.toFixed(1) };
   };
-  const edge = tone === "ok" ? "#8FD17A" : tone === "warn" ? "#F5A83C" : tone === "miss" ? "#FF9E8C" : "#77604F";
+  const edge = tone === "ok" || tone === "warn" || tone === "miss" ? STATUS_HEX[tone] : "#77604F";
 
   const rows = Array.from({ length: benches }, (_, i) => {
     const y0 = GAP + i * (BW + GAP);

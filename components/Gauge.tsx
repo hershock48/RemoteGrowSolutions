@@ -1,3 +1,4 @@
+import { STATUS_HEX } from "@/lib/status";
 import type { Range } from "@/lib/types";
 
 /**
@@ -6,7 +7,7 @@ import type { Range } from "@/lib/types";
  * number in the middle, its name above, its setpoint under it.
  *
  * What is ours and not theirs: the ring's COLOUR IS THE STATUS. Green inside
- * the room's own setpoint, amber outside it, grey with no reading or no
+ * the room's own setpoint, yellow outside it, grey with no reading or no
  * setpoint. The faint arc is the setpoint band, so how far a reading sits
  * from its range can be read from the ring before the number is.
  *
@@ -31,7 +32,7 @@ export function gaugeState({ value, range, ceiling }: Pick<GaugeProps, "value" |
   return { tone: "none", fill: 0.5, band: null };
 }
 
-const STROKE = { ok: "#8FD17A", warn: "#F5A83C", none: "#A89C90", miss: "#5A4A3F" } as const;
+const STROKE = { ok: STATUS_HEX.ok, warn: STATUS_HEX.warn, none: "#A89C90", miss: "#5A4A3F" } as const;
 
 export default function Gauge(p: GaugeProps) {
   const { tone, fill, band } = gaugeState(p);
@@ -44,7 +45,7 @@ export default function Gauge(p: GaugeProps) {
       <svg viewBox="0 0 80 80" className="mt-1.5 h-[84px] w-[84px] sm:h-24 sm:w-24" role="img" aria-label={`${p.label}: ${p.value === undefined ? "no reading" : `${shown} ${p.unit}`}, ${state}`}>
         <g transform="rotate(-90 40 40)" fill="none" strokeWidth={6}>
           <circle cx={40} cy={40} r={R} stroke="#241b17" />
-          {band && <circle cx={40} cy={40} r={R} stroke="#8FD17A" strokeOpacity={0.22} strokeDasharray={`${((band[1] - band[0]) * C).toFixed(1)} ${C.toFixed(1)}`} strokeDashoffset={(-band[0] * C).toFixed(1)} />}
+          {band && <circle cx={40} cy={40} r={R} stroke={STATUS_HEX.ok} strokeOpacity={0.22} strokeDasharray={`${((band[1] - band[0]) * C).toFixed(1)} ${C.toFixed(1)}`} strokeDashoffset={(-band[0] * C).toFixed(1)} />}
           {fill > 0 && <circle cx={40} cy={40} r={R} stroke={STROKE[tone]} strokeLinecap="round" strokeDasharray={`${(fill * C).toFixed(1)} ${C.toFixed(1)}`} />}
         </g>
         <text x={40} y={p.value === undefined ? 44 : 42} textAnchor="middle" fontSize={p.value === undefined ? 9 : shown.length > 4 ? 14 : 17} fontWeight={700} fill={p.value === undefined ? "#A89C90" : "#F7F3EC"} fontFamily="var(--font-display)">
