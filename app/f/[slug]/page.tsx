@@ -35,8 +35,13 @@ export default async function Home({ params }: { params: Promise<{ slug: string 
   const { facility, viewer, today } = await requireFacility(slug);
   const board = (await loadBoard(facility.id, today))!;
   const d = board.dash;
-  const [reports, calls] = await Promise.all([store.reports(facility.id), store.calls(facility.id)]);
-  const latestReport = reports.find((r) => viewer === "rgs" || r.status === "approved");
+  // The newest report this viewer may read, and two yes-or-no answers for the
+  // first-week path. A year of reports and call notes was read for these.
+  const [[latestReport], approvedReports, calls] = await Promise.all([
+    store.reports(facility.id, { approved: viewer !== "rgs", limit: 1 }),
+    store.countReports(facility.id, { approved: true }),
+    store.countCalls(facility.id),
+  ]);
   const base = `/f/${facility.slug}`;
   const flower = d.rooms.filter((r) => r.kind === "flower");
   const others = d.rooms.filter((r) => r.kind !== "flower");
@@ -50,8 +55,8 @@ export default async function Home({ params }: { params: Promise<{ slug: string 
   const steps = [
     { name: "Add a room and its profile", done: d.rooms.length > 0, href: `${base}/rooms/new` },
     { name: "First day of data entered", done: [...d.recent.values()].some((l) => l.length > 0), href: `${base}/rooms` },
-    { name: "First call written up", done: calls.length > 0, href: viewer === "rgs" ? `${base}/notes/new` : `${base}/notes` },
-    { name: "First report approved", done: reports.some((r) => r.status === "approved"), href: `${base}/reports` },
+    { name: "First call written up", done: calls > 0, href: viewer === "rgs" ? `${base}/notes/new` : `${base}/notes` },
+    { name: "First report approved", done: approvedReports > 0, href: `${base}/reports` },
   ];
   const onboarding = steps.some((s) => !s.done);
 

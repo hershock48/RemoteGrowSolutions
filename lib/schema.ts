@@ -20,6 +20,16 @@ CREATE TABLE IF NOT EXISTS once_tokens (token text PRIMARY KEY, at timestamptz N
 CREATE INDEX IF NOT EXISTS checkins_room_at ON checkins (room_id, at DESC);
 CREATE INDEX IF NOT EXISTS checkins_facility_day ON checkins (facility_id, day);
 CREATE INDEX IF NOT EXISTS events_facility_date ON events (facility_id, date);
+-- Each serves a read that a page makes by date range or newest first. Plain
+-- indexes only: a UNIQUE one fails on any duplicate already stored and takes
+-- this whole script down with it.
+CREATE INDEX IF NOT EXISTS checkins_room_day ON checkins (room_id, day DESC, at DESC);
+CREATE INDEX IF NOT EXISTS events_open ON events (facility_id, date) WHERE data->>'doneAt' IS NULL;
+CREATE INDEX IF NOT EXISTS task_ticks_facility_period ON task_ticks (facility_id, period);
+CREATE INDEX IF NOT EXISTS sensor_series_facility_at ON sensor_series (facility_id, uploaded_at);
+CREATE INDEX IF NOT EXISTS sensor_series_room_at ON sensor_series (room_id, uploaded_at DESC);
+CREATE INDEX IF NOT EXISTS reports_facility_week ON reports (facility_id, week_of);
+CREATE INDEX IF NOT EXISTS call_notes_facility_week ON call_notes (facility_id, week_of);
 `;
 
 /** The local development store, so the seed and the server open the same one. */

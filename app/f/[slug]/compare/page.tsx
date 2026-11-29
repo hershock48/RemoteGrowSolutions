@@ -21,7 +21,7 @@ const SLOTS = ["primary", "secondary", "third", "fourth"] as const;
 export default async function Compare({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ r?: string | string[] }> }) {
   const { slug } = await params;
   const sp = await searchParams;
-  const { facility, viewer } = await requireFacility(slug);
+  const { facility, viewer, today } = await requireFacility(slug);
   const [rooms, cycles] = await Promise.all([store.rooms(facility.id), store.cycles(facility.id)]);
   const flower = rooms.filter((r) => r.kind === "flower" && !r.archivedAt);
   const wanted = (Array.isArray(sp.r) ? sp.r : sp.r ? [sp.r] : []).filter((id) => flower.some((r) => r.id === id)).slice(0, 4);
@@ -32,7 +32,9 @@ export default async function Compare({ params, searchParams }: { params: Promis
     chosen.map(async (id, i) => {
       const room = flower.find((r) => r.id === id)!;
       const cycle = cycles.filter((c) => c.roomId === id).sort((a, b) => b.flipDate.localeCompare(a.flipDate))[0] ?? null;
-      const rs = cycle ? runReadings(await store.checkinsForRoom(id, 200), cycle) : [];
+      // The run itself: the room's latest 200 entries were read to draw one
+      // run of forty or so.
+      const rs = cycle ? runReadings(await store.checkinsForRun(id, cycle.id, cycle.flipDate, cycle.harvestedOn ?? today), cycle) : [];
       const label = `${room.name}${cycle ? ` (${cycle.genetic || "run"}, flipped ${fmtDay(cycle.flipDate)})` : ""}`;
       const ec: Series = { name: label, slot: SLOTS[i], points: rs.filter((x) => typeof x.c.runoffEc === "number").map((x) => ({ x: x.day, y: x.c.runoffEc! })), dots: true };
       const pct: Series = { name: label, slot: SLOTS[i], points: rs.filter((x) => typeof x.c.runoffPct === "number").map((x) => ({ x: x.day, y: x.c.runoffPct! })), dots: true };

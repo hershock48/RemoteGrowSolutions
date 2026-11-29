@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Shell from "@/components/Shell";
+import FocusTarget from "@/components/FocusTarget";
 import { draftWeek } from "@/app/f/actions";
 import { requireFacility } from "@/lib/load";
 import { store } from "@/lib/store";
@@ -8,11 +9,17 @@ import { addDays, fmtDay, weekStart } from "@/lib/dates";
 
 export const metadata: Metadata = { title: "Reports" };
 
-export default async function Reports({ params }: { params: Promise<{ slug: string }> }) {
+/** How many reports the list opens with, about a quarter of weeks. */
+const NEWEST = 12;
+
+export default async function Reports({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ all?: string }> }) {
   const { slug } = await params;
+  const sp = await searchParams;
   const { facility, viewer, today } = await requireFacility(slug);
-  const all = await store.reports(facility.id);
-  const reports = viewer === "rgs" ? all : all.filter((r) => r.status === "approved");
+  // The newest few and how many there are. Every report only when asked for:
+  // after a year this was 52 documents read in full to print 52 lines.
+  const approved = viewer !== "rgs";
+  const [reports, total] = await Promise.all([store.reports(facility.id, { approved, limit: sp.all ? undefined : NEWEST }), store.countReports(facility.id, { approved })]);
   const base = `/f/${facility.slug}`;
   const lastWeek = weekStart(addDays(today, -7));
 
@@ -45,8 +52,8 @@ export default async function Reports({ params }: { params: Promise<{ slug: stri
 
       <ul className="card mt-8 divide-y divide-line">
         {reports.length === 0 && <li className="px-5 py-4 text-sm text-muted">No reports yet.</li>}
-        {reports.map((r) => (
-          <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-4">
+        {reports.map((r, i) => (
+          <li key={r.id} id={i === NEWEST ? "older" : undefined} className="flex scroll-mt-28 flex-wrap items-center gap-x-4 gap-y-1 px-5 py-4">
             <Link href={`${base}/reports/${r.id}`} className="font-semibold text-bone hover:text-flare">
               Week of {fmtDay(r.weekOf)} to {fmtDay(addDays(r.weekOf, 6), { month: "short", day: "numeric", year: "numeric" })}
             </Link>
@@ -62,6 +69,15 @@ export default async function Reports({ params }: { params: Promise<{ slug: stri
           </li>
         ))}
       </ul>
+      {reports.length < total && (
+        <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
+          These are the newest {reports.length} of {total} reports.
+          <Link href={`${base}/reports?all=1#older`} className="no-print btn-small hit">
+            Show all {total} reports
+          </Link>
+        </p>
+      )}
+      {sp.all && <FocusTarget id="older" />}
     </Shell>
   );
 }

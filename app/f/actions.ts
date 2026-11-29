@@ -834,7 +834,9 @@ export async function saveCall(fd: FormData): Promise<void> {
     }
   }
   revalidatePath(base, "layout");
-  redirect(`${base}/notes${q({ saved: "1" })}`);
+  // `call` names it, so the notes list shows it even when it is older than
+  // the newest few the list opens with.
+  redirect(`${base}/notes${q({ saved: "1", call: note.id })}`);
 }
 
 /* ------------------------------ reports ------------------------------ */

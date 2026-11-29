@@ -45,7 +45,10 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
       flower.map(async (room) => {
         const cycle = runAt(room.id);
         if (!cycle || !weekCheckins.some((c) => c.roomId === room.id)) return null;
-        const rs = runReadings(await store.checkinsForRoom(room.id, 200), cycle).filter((x) => x.c.day <= weekEnd);
+        // The run by its own id and dates, as far as the report's week. Read
+        // from the room's latest 200 entries, a report more than eight months
+        // old drew part of the run or none of it.
+        const rs = runReadings(await store.checkinsForRun(room.id, cycle.id, cycle.flipDate, weekEnd, weekEnd), cycle).filter((x) => x.c.day <= weekEnd);
         const series = ecSeries(rs, room);
         const d0 = Math.max(1, flowerDay(cycle.flipDate, r.weekOf) ?? 1);
         const d1 = Math.max(d0, flowerDay(cycle.flipDate, weekEnd) ?? d0);

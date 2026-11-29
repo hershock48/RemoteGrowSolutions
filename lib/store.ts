@@ -251,13 +251,15 @@ export const store = {
    * Every entry that can belong to one run, newest first: the ones that carry
    * the run's id, wherever their date falls, and everything dated inside
    * [fromDay, toDay], which is how an entry saved before entries carried a run
-   * id is placed. lib/series.ts runReadings makes the final cut.
+   * id is placed. lib/series.ts runReadings makes the final cut. `through`
+   * stops at a day for a page that shows the run only as far as that day (a
+   * weekly report).
    */
-  async checkinsForRun(roomId: string, cycleId: string, fromDay: string, toDay: string): Promise<Checkin[]> {
+  async checkinsForRun(roomId: string, cycleId: string, fromDay: string, toDay: string, through?: string): Promise<Checkin[]> {
     const d = await db();
     const { rows } = await d.query(
-      `SELECT data FROM checkins WHERE room_id = $1 AND (data->>'cycleId' = $2 OR (day >= $3 AND day <= $4)) ORDER BY day DESC, at DESC`,
-      [roomId, cycleId, fromDay, toDay]
+      `SELECT data FROM checkins WHERE room_id = $1 AND (data->>'cycleId' = $2 OR (day >= $3 AND day <= $4))${through ? " AND day <= $5" : ""} ORDER BY day DESC, at DESC`,
+      through ? [roomId, cycleId, fromDay, toDay, through] : [roomId, cycleId, fromDay, toDay]
     );
     return rows.map((r) => r.data as Checkin);
   },
@@ -275,7 +277,16 @@ export const store = {
     const d = await db();
     // Eight a room, not four: entries are per day and often partial, so the
     // rules look across a week of them for each reading (lib/rules.ts).
-    const { rows } = await d.query(`SELECT data FROM checkins WHERE facility_id = $1 ORDER BY day DESC, at DESC LIMIT 800`, [facilityId]);
+    // Each room's own latest, read down the checkins_room_day index. The
+    // facility's newest 800 were read to keep 80, and a room that had gone
+    // quiet fell outside them and read as having no data at all. No
+    // facility_id test inside: a room's entries are all its facility's, and
+    // the extra test turns the index walk into a scan and a sort.
+    const { rows } = await d.query(
+      `SELECT c.data FROM rooms r CROSS JOIN LATERAL (SELECT data, day, at FROM checkins WHERE room_id = r.id ORDER BY day DESC, at DESC LIMIT $2) c
+       WHERE r.facility_id = $1 ORDER BY c.day DESC, c.at DESC`,
+      [facilityId, perRoom]
+    );
     const out = new Map<string, Checkin[]>();
     for (const r of rows) {
       const c = r.data as Checkin;
@@ -332,8 +343,12 @@ export const store = {
   /** Open tasks dated before a day: the overdue list. */
   async openEventsBefore(facilityId: string, day: string): Promise<CalEvent[]> {
     const d = await db();
-    const { rows } = await d.query(`SELECT data FROM events WHERE facility_id = $1 AND date < $2 ORDER BY date ASC`, [facilityId, day]);
-    return rows.map((r) => r.data as CalEvent).filter((e) => !e.doneAt);
+    // Done items are left in the database: this read the facility's whole
+    // past calendar on every view to keep a handful. Unticking deletes doneAt
+    // (toggleEvent), so a missing doneAt is open. No LIMIT: the overdue flag
+    // counts every open item and names the oldest.
+    const { rows } = await d.query(`SELECT data FROM events WHERE facility_id = $1 AND date < $2 AND data->>'doneAt' IS NULL ORDER BY date ASC`, [facilityId, day]);
+    return rows.map((r) => r.data as CalEvent);
   },
 
   /* calls */
@@ -345,10 +360,23 @@ export const store = {
       [n.id, n.facilityId, n.weekOf, j(n)]
     );
   },
-  async calls(facilityId: string): Promise<CallNote[]> {
+  /**
+   * Newest first. `delivered` keeps the ones a grower may read. `limit` reads
+   * only the newest few, for a page that shows those and says how many there
+   * are (countCalls). Two calls in one week list the later first.
+   */
+  async calls(facilityId: string, { delivered = false, limit }: { delivered?: boolean; limit?: number } = {}): Promise<CallNote[]> {
     const d = await db();
-    const { rows } = await d.query(`SELECT data FROM call_notes WHERE facility_id = $1 ORDER BY week_of DESC`, [facilityId]);
+    const { rows } = await d.query(
+      `SELECT data FROM call_notes WHERE facility_id = $1${delivered ? ` AND data->>'approvedAt' IS NOT NULL` : ""} ORDER BY week_of DESC, data->>'heldOn' DESC${limit ? " LIMIT $2" : ""}`,
+      limit ? [facilityId, limit] : [facilityId]
+    );
     return rows.map((r) => r.data as CallNote);
+  },
+  async countCalls(facilityId: string, { delivered = false }: { delivered?: boolean } = {}): Promise<number> {
+    const d = await db();
+    const { rows } = await d.query(`SELECT count(*)::int AS n FROM call_notes WHERE facility_id = $1${delivered ? ` AND data->>'approvedAt' IS NOT NULL` : ""}`, [facilityId]);
+    return Number(rows[0]?.n ?? 0);
   },
   async call(id: string): Promise<CallNote | null> {
     const d = await db();
@@ -365,10 +393,23 @@ export const store = {
       [r.id, r.facilityId, r.weekOf, j(r)]
     );
   },
-  async reports(facilityId: string): Promise<Report[]> {
+  /**
+   * Newest first. `approved` keeps the ones a grower may read. `limit` reads
+   * only the newest few, for a page that shows those and says how many there
+   * are (countReports).
+   */
+  async reports(facilityId: string, { approved = false, limit }: { approved?: boolean; limit?: number } = {}): Promise<Report[]> {
     const d = await db();
-    const { rows } = await d.query(`SELECT data FROM reports WHERE facility_id = $1 ORDER BY week_of DESC`, [facilityId]);
+    const { rows } = await d.query(
+      `SELECT data FROM reports WHERE facility_id = $1${approved ? ` AND data->>'status' = 'approved'` : ""} ORDER BY week_of DESC${limit ? " LIMIT $2" : ""}`,
+      limit ? [facilityId, limit] : [facilityId]
+    );
     return rows.map((r) => r.data as Report);
+  },
+  async countReports(facilityId: string, { approved = false }: { approved?: boolean } = {}): Promise<number> {
+    const d = await db();
+    const { rows } = await d.query(`SELECT count(*)::int AS n FROM reports WHERE facility_id = $1${approved ? ` AND data->>'status' = 'approved'` : ""}`, [facilityId]);
+    return Number(rows[0]?.n ?? 0);
   },
   async report(id: string): Promise<Report | null> {
     const d = await db();
@@ -433,8 +474,9 @@ export const store = {
   /* scheduled items */
   async eventsForRoom(roomId: string, facilityId: string, fromDate: string): Promise<CalEvent[]> {
     const d = await db();
-    const { rows } = await d.query(`SELECT data FROM events WHERE facility_id = $1 AND date >= $2 ORDER BY date ASC`, [facilityId, fromDate]);
-    return rows.map((r) => r.data as CalEvent).filter((e) => e.roomId === roomId);
+    // The room's own items only: every room's were read to keep this one's.
+    const { rows } = await d.query(`SELECT data FROM events WHERE facility_id = $1 AND date >= $2 AND data->>'roomId' = $3 ORDER BY date ASC`, [facilityId, fromDate, roomId]);
+    return rows.map((r) => r.data as CalEvent);
   },
 
   /* inquiries from the public page */
