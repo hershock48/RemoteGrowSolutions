@@ -111,12 +111,12 @@ export default function EntryLog({ checkins, timezone, limit = 40, editBase, mor
               <p className="mt-3 text-[15px] leading-relaxed text-bone/90">
                 {c.observations}
                 {c.photoUrl && (
-                  <a href={c.photoUrl} target="_blank" rel="noopener" className="ml-2 text-flare hover:underline">
+                  <a href={c.photoUrl} target="_blank" rel="noopener" className="ml-2 text-flare underline decoration-1 underline-offset-2">
                     Canopy photo
                   </a>
                 )}
                 {c.sheetUrl && (
-                  <a href={c.sheetUrl} target="_blank" rel="noopener" className="ml-2 text-flare hover:underline">
+                  <a href={c.sheetUrl} target="_blank" rel="noopener" className="ml-2 text-flare underline decoration-1 underline-offset-2">
                     Runoff sheet photo
                   </a>
                 )}

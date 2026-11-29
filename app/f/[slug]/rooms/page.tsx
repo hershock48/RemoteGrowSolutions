@@ -128,7 +128,7 @@ export default async function Rooms({ params }: { params: Promise<{ slug: string
           {archived.map((r, i) => (
             <span key={r.id}>
               {i > 0 ? ", " : ""}
-              <Link href={`${base}/rooms/${r.id}`} className="hover:text-flare">
+              <Link href={`${base}/rooms/${r.id}`} className="underline decoration-1 underline-offset-2 hover:text-flare">
                 {r.name}
               </Link>
             </span>

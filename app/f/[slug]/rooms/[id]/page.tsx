@@ -480,7 +480,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
               {sheets.slice(0, 10).map((c, i) => (
                 <span key={c.id}>
                   {i > 0 ? " · " : ""}
-                  <a href={c.sheetUrl} target="_blank" rel="noopener" className="text-flare hover:underline">
+                  <a href={c.sheetUrl} target="_blank" rel="noopener" className="text-flare underline decoration-1 underline-offset-2">
                     {c.dayOfFlower !== undefined ? `day ${c.dayOfFlower}, ` : ""}
                     {fmtDay(c.day)}
                   </a>

@@ -24,7 +24,7 @@ export default async function Entry({ params, searchParams }: { params: Promise<
 
   if (!room) {
     return (
-      <Shell facility={facility} viewer={viewer} backend={store.backend} current="/rooms">
+      <Shell facility={facility} viewer={viewer} backend={store.backend} current="/rooms" openToday={false}>
         <p className="eyebrow">Enter data</p>
         <h1 className="mt-2 text-3xl sm:text-4xl">Which room?</h1>
         {sp.err === "room" && <p className="error">That room is not on this facility.</p>}
@@ -47,7 +47,7 @@ export default async function Entry({ params, searchParams }: { params: Promise<
           {d.rooms.length === 0 && (
             <li className="text-muted">
               No rooms yet.{" "}
-              <Link href={`${base}/rooms/new`} className="text-flare hover:underline">
+              <Link href={`${base}/rooms/new`} className="text-flare underline decoration-1 underline-offset-2">
                 Add one
               </Link>
               .
@@ -65,9 +65,9 @@ export default async function Entry({ params, searchParams }: { params: Promise<
   const previous = d.recent.get(room.id)?.find((c) => c.day < day);
 
   return (
-    <Shell facility={facility} viewer={viewer} backend={store.backend} current="/rooms">
+    <Shell facility={facility} viewer={viewer} backend={store.backend} current="/rooms" openToday={false}>
       <p className="eyebrow">
-        <Link href={`${base}/rooms/${room.id}`} className="hover:text-flare">
+        <Link href={`${base}/rooms/${room.id}`} className="underline decoration-1 underline-offset-2 hover:text-bone">
           {room.name}
         </Link>{" "}
         · enter data

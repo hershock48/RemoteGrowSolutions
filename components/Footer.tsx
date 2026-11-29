@@ -10,7 +10,7 @@ export default function Footer() {
           <p className="font-display text-base font-bold text-bone">{SITE.name}</p>
           <p className="mt-1 max-w-sm">
             A service of{" "}
-            <a href={SITE.parent.url} className="text-flare hover:underline">
+            <a href={SITE.parent.url} className="text-flare underline decoration-1 underline-offset-2">
               {SITE.parent.name}
             </a>
             , run by the director of a licensed Michigan cultivation facility.

@@ -154,7 +154,7 @@ export default async function Home({ params }: { params: Promise<{ slug: string 
       )}
 
       {/* ── Every flower room ── */}
-      <section className="mt-10" aria-label="Flower rooms">
+      <section id="flower-rooms" className="mt-10" aria-label="Flower rooms">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <h2 className="text-2xl text-bone">Flower rooms</h2>
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" aria-label="Colour key">
@@ -282,7 +282,7 @@ export default async function Home({ params }: { params: Promise<{ slug: string 
             {others.map((r, i) => (
               <span key={r.id}>
                 {i > 0 ? ", " : ""}
-                <Link href={`${base}/rooms/${r.id}`} className="text-bone hover:text-flare">
+                <Link href={`${base}/rooms/${r.id}`} className="text-bone underline decoration-1 underline-offset-2 hover:text-flare">
                   {r.name}
                 </Link>
               </span>

@@ -81,18 +81,40 @@ button[data-armed="true"]:hover {
   @apply rounded-xl2 border border-line bg-ink-panel;
 }
 
-.field {
-  @apply w-full rounded-lg border border-edge bg-ink px-3.5 py-2.5 text-[15px] text-bone placeholder:text-muted/70;
-  min-height: 44px;
+/* The boxes sit in the components layer, under the utilities, so a page's
+   own min-h-[300px] or text-sm on a box wins. Outside it every textarea was
+   110px whatever the page asked for. :where() keeps select and textarea at
+   one class's weight for the same reason. The placeholder is full muted,
+   7.6:1 on ink; at 70% it was 4.1:1, and on the entry form it carries the
+   last reading. */
+@layer components {
+  .field {
+    @apply w-full rounded-lg border border-edge bg-ink px-3.5 py-2.5 text-[15px] text-bone placeholder:text-muted;
+    min-height: 44px;
+  }
+  .field:where(select) {
+    @apply appearance-none bg-no-repeat;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23A89C90' stroke-width='1.6'/%3E%3C/svg%3E");
+    background-position: right 14px center;
+    padding-right: 36px;
+  }
+  /* A writing box grows with what is in it, from the height the page asks
+     for up to most of the screen, then scrolls. Where field-sizing is not
+     supported, components/GrowText does the same. */
+  .field:where(textarea) {
+    @apply min-h-[110px] leading-relaxed;
+    field-sizing: content;
+    max-height: 70vh;
+  }
 }
-select.field {
-  @apply appearance-none bg-no-repeat;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23A89C90' stroke-width='1.6'/%3E%3C/svg%3E");
-  background-position: right 14px center;
-  padding-right: 36px;
-}
-textarea.field {
-  @apply min-h-[110px] leading-relaxed;
+
+/* iPhone Safari zooms the page into a box whose text is under 16px when it
+   takes focus, and leaves it zoomed. On a touch screen every box is 16px,
+   whatever size the page gave it. */
+@media (pointer: coarse) {
+  .field {
+    font-size: 16px;
+  }
 }
 .label {
   @apply mb-1.5 block text-[13px] font-semibold text-bone;
@@ -342,3 +364,43 @@ textarea.field {
 /* A row that scrolls sideways without drawing its bar: the grower's bottom line. */
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* components/ScrollCue: the edge that hides more fades out. A focused link
+   is scrolled clear of the fade. */
+.scroll-cue {
+  scroll-padding-inline: 3rem;
+}
+.scroll-cue[data-more="end"] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 3rem), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 3rem), transparent);
+}
+.scroll-cue[data-more="start"] {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 3rem), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 3rem), transparent);
+}
+.scroll-cue[data-more="both"] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 3rem, #000 calc(100% - 3rem), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 3rem, #000 calc(100% - 3rem), transparent);
+}
+
+/* Focus and #section jumps never land under the signed-in header (sticky
+   from 1024px) or the grower's open-today line (fixed to the foot).
+   components/ShellInsets writes their real heights; the values here hold
+   until it runs. */
+html:has(aside[data-open-today]) {
+  scroll-padding-bottom: var(--open-today, 2.85rem);
+}
+@media (min-width: 1024px) {
+  html:has(header[data-shell]) {
+    scroll-padding-top: var(--shell-header, 3.6rem);
+  }
+  /* Sections with scroll-mt-24 or -28 already kept the header's height clear
+     above them. The padding now clears the header, so they keep only the
+     rest and land where they always did. */
+  html:has(header[data-shell]) .scroll-mt-28 {
+    scroll-margin-top: max(0px, calc(7rem - var(--shell-header, 3.6rem)));
+  }
+  html:has(header[data-shell]) .scroll-mt-24 {
+    scroll-margin-top: max(0px, calc(6rem - var(--shell-header, 3.6rem)));
+  }
+}

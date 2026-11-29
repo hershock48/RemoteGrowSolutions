@@ -1,7 +1,7 @@
 import "server-only";
 
 import { cache } from "react";
-import { loadDashboard, type Dashboard } from "./load";
+import { loadDashboard, loadPlan, type Dashboard } from "./load";
 import { store } from "./store";
 import { addDays, todayIn, weekStart } from "./dates";
 import { DEFAULT_TASKS, taskStates, type TaskState } from "./tasks";
@@ -10,8 +10,14 @@ import type { Checkin, Cycle, Facility, Room, TaskTemplate } from "./types";
 /**
  * The task board: for every flower room with a run on, what is done and what
  * is not, today and for each day of the week. Both the overview's room cards
- * and each room's own page read from this, and so does the quiet bar at the
- * bottom of a grower's screen, so it is loaded once per request and shared.
+ * and each room's own page read from this, so it is loaded once per request
+ * and shared.
+ *
+ * The checklist is the board without the dashboard. The quiet line at the
+ * bottom of a grower's screen counts from it on every page, and it reads no
+ * entry history and runs no rules, so a page that shows no board pays little
+ * for the line. The cards and the line are one computation and cannot
+ * disagree.
  */
 
 export type DayColumn = { day: string; future: boolean; states: TaskState[] };
@@ -27,12 +33,23 @@ export type RoomBoard = {
   entryToday: Checkin | null;
 };
 
-export type Board = { facility: Facility; dash: Dashboard; tasks: TaskTemplate[]; rooms: RoomBoard[]; openToday: number; today: string; photosOn: boolean };
+export type Checklist = { facility: Facility; tasks: TaskTemplate[]; rooms: RoomBoard[]; openToday: number; today: string; photosOn: boolean };
+export type Board = Checklist & { dash: Dashboard };
+
+const facilityById = cache((id: string) => store.facilityById(id));
 
 export const loadBoard = cache(async (facilityId: string, today: string): Promise<Board | null> => {
-  const facility = await store.facilityById(facilityId);
+  const facility = await facilityById(facilityId);
   if (!facility) return null;
-  const dash = await loadDashboard(facility, today);
+  const [list, dash] = await Promise.all([loadChecklist(facilityId, today), loadDashboard(facility, today)]);
+  return list && { ...list, dash };
+});
+
+export const loadChecklist = cache(async (facilityId: string, today: string): Promise<Checklist | null> => {
+  const facility = await facilityById(facilityId);
+  if (!facility) return null;
+  // The dashboard's own rooms, runs and open items, without its history.
+  const dash = await loadPlan(facility.id, today);
   const weekOf = weekStart(today);
   const weekEnd = addDays(weekOf, 6);
   const [entries, ticks, uploads, dated] = await Promise.all([
@@ -80,5 +97,5 @@ export const loadBoard = cache(async (facilityId: string, today: string): Promis
     rooms.push({ room, cycle, today: [...todayCol.states, ...weekly], week, weekly, entryToday: mine.find((e) => e.day === today) ?? null });
   }
   const openToday = rooms.reduce((n, r) => n + r.today.filter((s) => !s.done).length, 0);
-  return { facility, dash, tasks, rooms, openToday, today, photosOn };
+  return { facility, tasks, rooms, openToday, today, photosOn };
 });

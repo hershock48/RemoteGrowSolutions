@@ -1,6 +1,11 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import Nav from "@/components/Nav";
 import Footer from "@/components/Footer";
+
+// Without its own title a missing page carried the home page's, so a screen
+// reader announced the home page.
+export const metadata: Metadata = { title: "Page not found" };
 
 export default function NotFound() {
   return (
