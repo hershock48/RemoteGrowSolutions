@@ -8,7 +8,7 @@ import TierCards from "@/components/TierCards";
 import { ADVISORY, INCLUDED, REQUIREMENTS, SENSOR_PLATFORMS, SERVICE_LEVELS, SITE, WEEK } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: `${SITE.name} - ${SITE.tagline}`,
+  title: `${SITE.name} · ${SITE.tagline}`,
   description:
     "Subscription cultivation management for commercial grows. Daily data from every flower room, scheduled calls, a weekly report, and a dashboard that shows the rooms outside their own targets.",
   // A page's openGraph replaces the layout's whole block, so it names the

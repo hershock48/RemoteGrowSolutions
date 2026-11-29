@@ -1,6 +1,6 @@
 import type { Checkin, Cycle, Room } from "./types";
 import type { Series } from "./chart";
-import { addDays, diffDays, flowerDay, weekStart } from "./dates";
+import { addDays, diffDays, flowerDay } from "./dates";
 import { closedByNextRun, isPhantomRun } from "./runs";
 
 /**

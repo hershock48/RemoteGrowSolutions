@@ -13,7 +13,7 @@ import type { Cycle, Room } from "@/lib/types";
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const { facility } = await requireFacility(slug);
-  return { title: `Compare runs - ${facility.name}` };
+  return { title: `Compare runs · ${facility.name}` };
 }
 
 const SLOTS = ["primary", "secondary", "third", "fourth"] as const;

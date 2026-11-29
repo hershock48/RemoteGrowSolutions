@@ -209,18 +209,3 @@ export function platformFrom(text: string | undefined): string {
   const s = (text ?? "").toLowerCase();
   return LIVE_PLATFORMS.find((p) => s.includes(p.toLowerCase())) ?? "";
 }
-
-/**
- * The clocks a new facility is most likely on, in plain words. Any zone the
- * clock knows can still be set on the profile; the server checks either way.
- */
-export const US_ZONES: { id: string; label: string }[] = [
-  { id: "America/Detroit", label: "Eastern, Michigan (America/Detroit)" },
-  { id: "America/New_York", label: "Eastern (America/New_York)" },
-  { id: "America/Chicago", label: "Central (America/Chicago)" },
-  { id: "America/Denver", label: "Mountain (America/Denver)" },
-  { id: "America/Phoenix", label: "Arizona, no daylight saving (America/Phoenix)" },
-  { id: "America/Los_Angeles", label: "Pacific (America/Los_Angeles)" },
-  { id: "America/Anchorage", label: "Alaska (America/Anchorage)" },
-  { id: "Pacific/Honolulu", label: "Hawaii (Pacific/Honolulu)" },
-];

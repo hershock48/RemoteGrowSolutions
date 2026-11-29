@@ -39,7 +39,7 @@ const load = cache(async (slug: string, id: string, run: string) => {
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { slug, id, run } = await params;
   const { facility, room, cycle } = await load(slug, id, run);
-  return { title: `${cycle.genetic || "Unnamed run"}, ${room.name} - ${facility.name}` };
+  return { title: `${cycle.genetic || "Unnamed run"}, ${room.name} · ${facility.name}` };
 }
 
 const FIELDS: RunField[] = ["flipDate", "plannedHarvest", "harvestedOn", "dryGrams"];

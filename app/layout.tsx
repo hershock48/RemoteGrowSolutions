@@ -17,7 +17,7 @@ export const metadata: Metadata = {
   // A page names itself first, then what it belongs to, and the template
   // adds the product once: "Flower 02 · Northstar Cultivation · MI-Gas x
   // Plantsman". The default is the home page's own title.
-  title: { default: `${SITE.name} - ${SITE.tagline}`, template: `%s · ${SITE.short}` },
+  title: { default: `${SITE.name} · ${SITE.tagline}`, template: `%s · ${SITE.short}` },
   description:
     "Subscription cultivation management for commercial grows: daily data from every flower room, scheduled calls, a weekly report and exception-based review of every room.",
   // Only what is true of every page. Next fills og:title and og:description

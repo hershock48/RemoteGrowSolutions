@@ -9,8 +9,9 @@ import NewPasscode from "@/components/NewPasscode";
 import Notice from "@/components/Notice";
 import OnceToken from "@/components/OnceToken";
 import SubmitButton from "@/components/SubmitButton";
+import TimezoneSelect from "@/components/TimezoneSelect";
 import { PASSCODE_MIN } from "@/lib/auth";
-import { countFrom, platformFrom, theyWrote, US_ZONES } from "@/lib/consultant";
+import { countFrom, platformFrom, theyWrote } from "@/lib/consultant";
 import { fmtStamp } from "@/lib/dates";
 import { requireAdmin } from "@/lib/load";
 import { store } from "@/lib/store";
@@ -178,14 +179,9 @@ export default async function NewFacility({ searchParams }: { searchParams: Prom
             <label className="label" htmlFor="timezone">
               Timezone
             </label>
-            <select id="timezone" name="timezone" className="field" defaultValue={SITE.timezone} {...marked("timezone")}>
-              {US_ZONES.map((z) => (
-                <option key={z.id} value={z.id}>
-                  {z.label}
-                </option>
-              ))}
-            </select>
-            <span className="hint">Any other zone can be set on the profile.</span>
+            {/* The profile's list (components/TimezoneSelect): the United States and Canada first, then every zone by region. */}
+            <TimezoneSelect id="timezone" name="timezone" className="field" value={SITE.timezone} {...marked("timezone")} />
+            <span className="hint">Decides what day an entry belongs to.</span>
             {problem("timezone")}
           </div>
           <div>
