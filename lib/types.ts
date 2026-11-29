@@ -90,6 +90,15 @@ export type Cycle = {
   harvestedOn?: string;
   /** Wet weight, dry weight, notes: whatever the grower records at the end. */
   outcome?: { dryGrams?: number; note?: string };
+  /**
+   * The room's targets on the day the run ended, kept so a finished run is
+   * drawn against its own setpoints after the room moves on to the next run.
+   * Runs that ended before 2026-11-28 have none.
+   */
+  targets?: Targets;
+  /** When the run's dates or yield were last corrected, and by whom. */
+  correctedAt?: number;
+  correctedBy?: "client" | "rgs";
   createdAt: number;
 };
 

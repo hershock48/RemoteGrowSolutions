@@ -6,6 +6,7 @@ import { requireFacility } from "@/lib/load";
 import { nowOf } from "@/lib/now";
 import { store } from "@/lib/store";
 import { flowerDay } from "@/lib/dates";
+import { runDays } from "@/lib/series";
 import { tally } from "@/lib/tasks";
 import type { Range } from "@/lib/types";
 
@@ -99,7 +100,7 @@ export default async function Rooms({ params }: { params: Promise<{ slug: string
                     </Link>
                     <span className="ml-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">{r.kind === "mom" ? "mother" : r.kind}</span>
                   </th>
-                  <td className="whitespace-nowrap text-muted">{c ? `${flowerDay(c.flipDate, today) ?? 0} of ${r.flowerDays}` : ""}</td>
+                  <td className="whitespace-nowrap text-muted">{c ? `${flowerDay(c.flipDate, today) ?? 0} of ${runDays(r, c)}` : ""}</td>
                   {cell(now.tempF, outside(now.tempF, t.tempF))}
                   {cell(now.rh, outside(now.rh, t.rh))}
                   {cell(now.vpd, outside(now.vpd, t.vpd), 2)}

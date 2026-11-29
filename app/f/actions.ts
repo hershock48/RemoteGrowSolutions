@@ -9,13 +9,14 @@ import { liveLink } from "@/lib/livelink";
 import { irrigation } from "@/lib/irrigation";
 import { buildSchedule, parseHHMM } from "@/lib/schedule";
 import { DEFAULT_TASKS, periodFor, runoffFromZones, tickKey } from "@/lib/tasks";
-import { inCalendarYears, mergeEvent } from "@/lib/calendar";
+import { inCalendarYears, isRunItem, mergeEvent } from "@/lib/calendar";
 import { once } from "@/lib/once";
 import { colsOfKind, EXPORT_MAX_BYTES, parseSensorCsv, PASTE_MAX_CHARS } from "@/lib/sensorcsv";
-import { exportsForRoom, exportsOfRun } from "@/lib/series";
 import { loadDashboard } from "@/lib/load";
 import { draftReport } from "@/lib/report";
 import { dayOf } from "@/lib/rules";
+import { checkRun, holdsNothing, overlapping, refile, reopenable, sameDays, type RunErr } from "@/lib/runs";
+import { exportsForRoom, exportsOfRun, runReadings } from "@/lib/series";
 import { DEFAULT_TARGETS, EQUIPMENT_CATEGORIES, SERVICE_LEVELS, SITE } from "@/lib/site";
 import { open, seal, secretsReady } from "@/lib/secret";
 import { newId, store } from "@/lib/store";
@@ -151,27 +152,86 @@ export async function saveRoom(fd: FormData): Promise<void> {
 
 /* ------------------------------ cycles ------------------------------ */
 
+/*
+ * A run's dates are judged by lib/runs.ts before anything is written, and a
+ * refusal lands on the box it is about with what was typed kept (KeepTyped on
+ * the form). Start the run never closes a run. It used to close the run that
+ * was on, dated the day before the new flip, so a double press or a tab drawn
+ * before somebody else's start left a run that ended before it began.
+ */
+
+/** Run ids are longer than the 40 characters other ids get: room ids are inside some. */
+const runId = (fd: FormData) => str(fd, "cycleId", 80);
+
+/**
+ * Write a run's new dates and everything that follows from them: the run,
+ * the flip and planned-harvest items it wrote on the calendar, and the
+ * entries its dates claim or let go (refile). `others` are the room's other
+ * runs. `skip` is a calendar item the caller is saving itself.
+ */
+async function writeRun(facility: Facility, before: Cycle, next: Cycle, today: string, others: Cycle[], skip?: string): Promise<void> {
+  await store.saveCycle(next);
+  for (const e of await store.eventsForCycle(facility.id, next.id)) {
+    if (e.id === skip || e.source !== "auto") continue;
+    const moved: CalEvent = { ...e };
+    if (e.kind === "flip") moved.date = next.flipDate;
+    else if (e.kind === "harvest" && next.status === "active" && next.plannedHarvest) moved.date = next.plannedHarvest;
+    else if (e.kind === "harvest" && next.status === "harvested" && next.harvestedOn) {
+      moved.date = next.harvestedOn;
+      // A run closed by starting the next one left its harvest open on the calendar.
+      moved.doneAt ??= Date.now();
+      moved.doneBy ??= next.correctedBy;
+    } else continue;
+    if (moved.date === e.date && moved.doneAt === e.doneAt) continue;
+    await store.saveEvent({ ...moved, updatedAt: Date.now() });
+  }
+  // Entries move only when the run's days do. A dry weight added a week after
+  // the harvest used to refile the whole run, and took back the day the next
+  // run had flipped on.
+  if (sameDays(before, next)) return;
+  const from = before.flipDate < next.flipDate ? before.flipDate : next.flipDate;
+  for (const c of refile(await store.checkinsForRun(next.roomId, next.id, from, today), next, today, others)) await store.saveCheckin(c);
+}
+
 export async function startCycle(fd: FormData): Promise<void> {
   const { facility, today } = await gate(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const room = await store.room(str(fd, "roomId", 40));
   if (!room || room.facilityId !== facility.id) redirect(`${base}/rooms`);
+  const here = `${base}/rooms/${room.id}`;
   const flipDate = str(fd, "flipDate", 10) || today;
-  if (!isISODate(flipDate)) redirect(`${base}/rooms/${room.id}${q({ err: "date" })}`);
-  const current = await store.activeCycle(room.id);
-  if (current) {
-    current.status = "harvested";
-    current.harvestedOn = addDays(flipDate, -1);
-    await store.saveCycle(current);
-  }
   const planned = str(fd, "plannedHarvest", 10);
+  const genetic = str(fd, "genetic", 120) || room.genetics;
+  const draft = { flipDate, plannedHarvest: planned || undefined, status: "active" as const };
+  // The dates alone first, so a refused send is refused again if it comes twice.
+  const wrong = checkRun(draft, today);
+  if (wrong) redirect(`${here}${q({ err: wrong.err })}#run`);
+  // A second press of the same form writes nothing and lands where the first did.
+  if (!(await once(fd.get("once")))) redirect(`${here}${q({ saved: (await store.activeCycle(room.id)) ? "run" : undefined })}#run`);
+  const others = (await store.cycles(facility.id)).filter((c) => c.roomId === room.id);
+  const on = others.find((c) => c.status === "active");
+  if (on) {
+    // The same run sent again (Back and Start, or a second phone a moment later) is the run that is on.
+    if (on.flipDate === flipDate && on.genetic === genetic) redirect(`${here}${q({ saved: "run" })}#run`);
+    redirect(`${here}${q({ err: "running" })}#run`);
+  }
+  const clash = overlapping(draft, others);
+  if (clash) redirect(`${here}${q({ err: "overlap", with: clash.id })}#run`);
+  // Two phones that record the same flip at the same moment both get past the
+  // checks above, so they must write the same run: its id comes from the room
+  // and the flip, as an entry's comes from the room and the day, and its two
+  // calendar items take theirs from it. A run corrected away from its first
+  // flip keeps the id it was born with, so a taken id falls back to a new one.
+  const fixed = `cyc_${room.id}_${flipDate}`;
+  const id = (await store.cycle(fixed)) ? newId("cyc") : fixed;
+  const itemId = (k: string) => (`ev_${id.slice(4)}_${k}`.length <= 40 ? `ev_${id.slice(4)}_${k}` : newId("ev"));
   const cycle: Cycle = {
-    id: newId("cyc"),
+    id,
     facilityId: facility.id,
     roomId: room.id,
-    genetic: str(fd, "genetic", 120) || room.genetics,
+    genetic,
     flipDate,
-    plannedHarvest: isISODate(planned) ? planned : addDays(flipDate, Math.max(1, room.flowerDays) - 1),
+    plannedHarvest: planned || addDays(flipDate, Math.max(1, room.flowerDays) - 1),
     status: "active",
     createdAt: Date.now(),
   };
@@ -179,7 +239,7 @@ export async function startCycle(fd: FormData): Promise<void> {
   // The crop clock writes its own milestones. Source "auto" so they read as such.
   const who = (await isAdmin()) ? "rgs" : "client";
   const mk = (date: string, title: string, kind: EventKind): CalEvent => ({
-    id: newId("ev"),
+    id: itemId(kind === "flip" ? "f" : "h"),
     facilityId: facility.id,
     roomId: room.id,
     cycleId: cycle.id,
@@ -194,25 +254,40 @@ export async function startCycle(fd: FormData): Promise<void> {
   // The flip has happened by the time it is recorded, so it is born done.
   await store.saveEvent({ ...mk(flipDate, `${room.name} flipped`, "flip"), doneAt: Date.now(), doneBy: who });
   await store.saveEvent(mk(cycle.plannedHarvest!, `${room.name} planned harvest`, "harvest"));
+  // Entries already made from the flip on belong to this run, with its flower
+  // days. A flip recorded a few days late used to leave them on the run before.
+  for (const c of refile(await store.checkinsForRun(room.id, cycle.id, flipDate, today), cycle, today, others)) await store.saveCheckin(c);
   revalidatePath(base, "layout");
-  redirect(`${base}/rooms/${room.id}${q({ saved: "1" })}`);
+  redirect(`${here}${q({ saved: "run" })}#run`);
 }
 
 export async function endCycle(fd: FormData): Promise<void> {
   const { facility, today } = await gate(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
-  const cycle = await store.cycle(str(fd, "cycleId", 40));
+  const cycle = await store.cycle(runId(fd));
   if (!cycle || cycle.facilityId !== facility.id) redirect(`${base}/rooms`);
+  const here = `${base}/rooms/${cycle.roomId}`;
   const on = str(fd, "harvestedOn", 10) || today;
-  cycle.status = "harvested";
-  cycle.harvestedOn = isISODate(on) ? on : today;
   const dry = num(fd, "dryGrams");
-  cycle.outcome = { dryGrams: dry !== undefined && !bad(dry) ? dry : undefined, note: str(fd, "note", 1000) };
+  const wrong: RunErr | null = !isISODate(on) ? "harvest-date" : on > today ? "harvest-future" : on < cycle.flipDate ? "harvest-before-flip" : dry !== undefined && (bad(dry) || dry < 0) ? "grams" : null;
+  if (wrong) redirect(`${here}${q({ err: wrong })}#run`);
+  if (!(await once(fd.get("once")))) redirect(`${here}${q({ saved: "harvest", run: cycle.id })}#run`);
+  // The form names the run it closes. A run that is no longer on is left as
+  // it is: a tab drawn before the harvest was recorded used to close it again,
+  // move its harvest date to today and wipe its weight and note.
+  if (cycle.status !== "active") redirect(`${here}${q({ err: "closed", run: cycle.id })}#run`);
+  const room = await store.room(cycle.roomId);
+  cycle.status = "harvested";
+  cycle.harvestedOn = on;
+  cycle.outcome = { dryGrams: dry, note: str(fd, "note", 1000) };
+  // The targets the run ended with, so its charts keep them after the room's
+  // setpoints change for the next run.
+  if (room) cycle.targets = room.targets;
   await store.saveCycle(cycle);
   // The run's planned-harvest milestone is done now, on the day it was done.
   const who = (await isAdmin()) ? "rgs" : "client";
-  for (const e of await store.eventsBetween(facility.id, addDays(cycle.flipDate, -1), addDays(cycle.harvestedOn, 400))) {
-    if (e.cycleId === cycle.id && e.kind === "harvest" && !e.doneAt) {
+  for (const e of await store.eventsForCycle(facility.id, cycle.id)) {
+    if (e.kind === "harvest" && !e.doneAt) {
       e.date = cycle.harvestedOn;
       e.doneAt = Date.now();
       e.doneBy = who;
@@ -221,7 +296,120 @@ export async function endCycle(fd: FormData): Promise<void> {
     }
   }
   revalidatePath(base, "layout");
-  redirect(`${base}/rooms/${cycle.roomId}${q({ saved: "1" })}`);
+  redirect(`${here}${q({ saved: "harvest", run: cycle.id })}#run`);
+}
+
+/**
+ * Correct this run: its genetic and flip, and its planned harvest while it is
+ * on, or its harvest date, dry weight and note once it is finished. Anyone who
+ * can start a run can correct one. The run's calendar items and its entries
+ * follow the new dates (writeRun).
+ */
+export async function saveRun(fd: FormData): Promise<void> {
+  const { facility, viewer, today } = await gate(str(fd, "slug", 40));
+  const base = `/f/${facility.slug}`;
+  const cycle = await store.cycle(runId(fd));
+  if (!cycle || cycle.facilityId !== facility.id) redirect(`${base}/rooms`);
+  const room = await store.room(cycle.roomId);
+  if (!room || room.facilityId !== facility.id) redirect(`${base}/rooms`);
+  const here = `${base}/rooms/${room.id}/runs/${cycle.id}`;
+  // A form drawn while the run was on and sent after it was closed (or the
+  // other way round) holds the wrong boxes for it.
+  if (str(fd, "status", 10) !== cycle.status) redirect(`${here}${q({ err: "changed" })}#correct`);
+  const finished = cycle.status === "harvested";
+  const flipDate = str(fd, "flipDate", 10);
+  const planned = finished ? undefined : str(fd, "plannedHarvest", 10) || undefined;
+  const harvestedOn = finished ? str(fd, "harvestedOn", 10) : undefined;
+  const others = (await store.cycles(facility.id)).filter((c) => c.roomId === room.id && c.id !== cycle.id);
+  const draft = { id: cycle.id, flipDate, plannedHarvest: planned, harvestedOn, status: cycle.status };
+  // A correction that keeps the run's days is not refused for days another
+  // run already shares with it (a harvest the old code moved to today): that
+  // is the other run's to correct, and this one could not save its genetic.
+  const wrong = checkRun(draft, today, sameDays(draft, cycle) ? [] : others);
+  if (wrong) redirect(`${here}${q({ err: wrong.err, with: wrong.with, at: wrong.field })}#correct`);
+  const dry = finished ? num(fd, "dryGrams") : undefined;
+  if (dry !== undefined && (bad(dry) || dry < 0)) redirect(`${here}${q({ err: "grams" })}#correct`);
+  const next: Cycle = {
+    ...cycle,
+    genetic: str(fd, "genetic", 120),
+    flipDate,
+    // A blank planned harvest goes back to the room's flower duration.
+    plannedHarvest: finished ? cycle.plannedHarvest : (planned ?? addDays(flipDate, Math.max(1, room.flowerDays) - 1)),
+    ...(finished ? { harvestedOn, outcome: { dryGrams: dry, note: str(fd, "note", 1000) } } : {}),
+    correctedAt: Date.now(),
+    correctedBy: viewer,
+  };
+  await writeRun(facility, cycle, next, today, others);
+  revalidatePath(base, "layout");
+  redirect(`${here}${q({ saved: "run" })}`);
+}
+
+/**
+ * Remove a run that holds nothing: no entry, and no dry weight or note from
+ * its harvest. A double press on Start the run used to leave one behind,
+ * closed the day before its flip. Its own flip and planned-harvest items go
+ * with it. A run that a stale tab started had closed the run that was on;
+ * removing it puts that run back on (reopenable).
+ */
+export async function removeRun(fd: FormData): Promise<void> {
+  const { facility, viewer, today } = await gate(str(fd, "slug", 40));
+  const base = `/f/${facility.slug}`;
+  const cycle = await store.cycle(runId(fd));
+  if (!cycle || cycle.facilityId !== facility.id) redirect(`${base}/rooms`);
+  const roomHref = `${base}/rooms/${cycle.roomId}`;
+  const end = cycle.status === "active" ? today : (cycle.harvestedOn ?? today);
+  const held = runReadings(await store.checkinsForRun(cycle.roomId, cycle.id, cycle.flipDate, end), cycle).length;
+  if (!holdsNothing(cycle, held)) redirect(`${roomHref}/runs/${cycle.id}${q({ err: "kept" })}#correct`);
+  const others = (await store.cycles(facility.id)).filter((c) => c.roomId === cycle.roomId && c.id !== cycle.id);
+  const back = reopenable(cycle, others, today);
+  for (const e of await store.eventsForCycle(facility.id, cycle.id)) if (e.source === "auto" && (e.kind === "flip" || e.kind === "harvest")) await store.deleteEvent(e.id);
+  await store.deleteCycle(cycle.id);
+  if (back) {
+    const closed = others.find((c) => c.id === back.id)!;
+    await writeRun(facility, closed, { ...back, correctedAt: Date.now(), correctedBy: viewer }, today, others.filter((c) => c.id !== back.id));
+  }
+  revalidatePath(base, "layout");
+  redirect(`${roomHref}${q({ saved: back ? "reopened" : "removed", run: back?.id })}#run`);
+}
+
+/**
+ * File the entries on a run's days under it (refile), as Start the run has
+ * done since 2026-11-28. A run started before then can hold its first days
+ * under the run before it; its page offers this with the count.
+ */
+export async function refileRun(fd: FormData): Promise<void> {
+  const { facility, today } = await gate(str(fd, "slug", 40));
+  const base = `/f/${facility.slug}`;
+  const cycle = await store.cycle(runId(fd));
+  if (!cycle || cycle.facilityId !== facility.id) redirect(`${base}/rooms`);
+  const here = `${base}/rooms/${cycle.roomId}/runs/${cycle.id}`;
+  const others = (await store.cycles(facility.id)).filter((c) => c.roomId === cycle.roomId && c.id !== cycle.id);
+  const end = cycle.status === "active" ? today : (cycle.harvestedOn ?? today);
+  const moved = refile(await store.checkinsForRun(cycle.roomId, cycle.id, cycle.flipDate, end), cycle, today, others);
+  for (const c of moved) await store.saveCheckin(c);
+  revalidatePath(base, "layout");
+  // The top of the page, where the line that offered it was: a landing on #entries would be pulled back up by the saved line.
+  redirect(`${here}${q({ saved: "refiled", n: String(moved.length) })}`);
+}
+
+/**
+ * A run's own flip or planned harvest moved on the calendar moves the run's
+ * date with it, or Home and the room keep the old one. It is judged like any
+ * correction of the run: the code of a refusal, or null when it was written.
+ */
+async function moveRunWith(facility: Facility, e: CalEvent, date: string, viewer: Viewer): Promise<RunErr | null> {
+  const run = e.cycleId ? await store.cycle(e.cycleId) : null;
+  if (!run || run.facilityId !== facility.id) return null;
+  const today = todayIn(facility.timezone);
+  const next: Cycle = { ...run, correctedAt: Date.now(), correctedBy: viewer };
+  if (e.kind === "flip") next.flipDate = date;
+  else if (run.status === "active") next.plannedHarvest = date;
+  else next.harvestedOn = date;
+  const others = (await store.cycles(facility.id)).filter((c) => c.roomId === run.roomId && c.id !== run.id);
+  const wrong = checkRun({ ...next, plannedHarvest: next.status === "active" ? next.plannedHarvest : undefined }, today, sameDays(next, run) ? [] : others);
+  if (wrong) return wrong.err;
+  await writeRun(facility, run, next, today, others, e.id);
+  return null;
 }
 
 /* ------------------------------ check-ins ------------------------------ */
@@ -703,6 +891,15 @@ export async function saveEvent(fd: FormData): Promise<void> {
   const id = str(fd, "id", 40);
   const existing = id ? await store.event(id) : null;
   if (existing && existing.facilityId !== facility.id) redirect(back);
+  // A run's own flip or planned harvest takes the run's date with it (runs
+  // cluster, RA06). It runs before anything is written, so a date the run
+  // refuses saves nothing. The change form's back already names the item, so
+  // the refusal sits under its date and not on an empty form.
+  const runItem = existing && isRunItem(existing) ? existing : null;
+  if (runItem && date !== runItem.date) {
+    const refused = await moveRunWith(facility, runItem, date, viewer);
+    if (refused) redirect(withErr(refused));
+  }
   // Land where the item shows, saying what happened. From the calendar, the
   // week the item is in: an item dated outside the week on screen used to
   // save and then seem to vanish. From a room, its list, which names the item

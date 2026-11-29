@@ -15,16 +15,18 @@ import OnceToken from "@/components/OnceToken";
 import SubmitButton from "@/components/SubmitButton";
 import { TodayList, WeekGrid } from "@/components/TaskList";
 import Notice from "@/components/Notice";
+import { BoxError, RunDate } from "@/components/RunFields";
 import { deleteEvent, endCycle, saveEvent, startCycle, toggleEvent, uploadSeries } from "@/app/f/actions";
 import { loadBoard } from "@/lib/board";
 import { FIRST_DAY, firstParam, LAST_DAY, laterOnRoom } from "@/lib/calendar";
 import { requireFacility } from "@/lib/load";
 import { store } from "@/lib/store";
-import { addDays, diffDays, flowerDay, fmtDay, fmtDayName, fmtWhen, isISODate, minutesNowIn } from "@/lib/dates";
+import { addDays, diffDays, flowerDay, fmtDay, fmtDayName, fmtShortDate, fmtWhen, isISODate, minutesNowIn } from "@/lib/dates";
 import { nowOf } from "@/lib/now";
 import { evaluateRoom } from "@/lib/rules";
+import { RUN_ERR_FIELD, runErrText, type RunField } from "@/lib/runs";
 import { buildSchedule, isLit, parseHHMM } from "@/lib/schedule";
-import { drybackSeries, ecSeries, exportsForRoom, exportsOfRun, lastRunOfStrain, MIN_SPAN, rhSeries, runoffSeries, runReadings, tempSeries } from "@/lib/series";
+import { drybackSeries, ecSeries, exportsForRoom, exportsOfRun, lastRunOfStrain, MIN_SPAN, ownHarvest, rhSeries, runDays, runoffSeries, runReadings, tempSeries, withRunTargets } from "@/lib/series";
 import { tally, URGENT_LINE } from "@/lib/tasks";
 import { vpdKpa } from "@/lib/vpd";
 import type { Series } from "@/lib/chart";
@@ -70,7 +72,10 @@ const WHERE: Record<string, "tasks" | "graphs" | "scheduled"> = { checkin: "task
 
 const phaseLine = (p?: Phase) => (p ? `${p.start}, ${p.shots} shot${p.shots === 1 ? "" : "s"} of ${p.shotMin} min${p.shots > 1 ? `, ${p.everyMin} min apart` : ""}` : "Not set");
 
-export default async function RoomPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ saved?: string; err?: string; day?: string; item?: string; sensor?: string | string[] }> }) {
+// What the run forms say when they land back here. Shown in the run card, where the redirect lands.
+const RUN_SAVED = new Set(["run", "harvest", "removed", "reopened"]);
+
+export default async function RoomPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ saved?: string; err?: string; day?: string; item?: string; sensor?: string | string[]; run?: string; with?: string }> }) {
   const { slug, id } = await params;
   const sp = await searchParams;
   const { facility, viewer, today } = await requireFacility(slug);
@@ -94,6 +99,8 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
   const runHref = (id: string) => `${here}/runs/${id}`;
   const entryHref = `${base}/checkin?room=${room.id}`;
   const day = cycle ? flowerDay(cycle.flipDate, today) : null;
+  // The run's own length, from its planned harvest: "Day 62 of 77", not "of 63".
+  const total = cycle ? runDays(room, cycle) : room.flowerDays;
   const past = cycles.filter((c) => c.roomId === room.id && c.status === "harvested").sort((a, b) => (b.harvestedOn ?? "").localeCompare(a.harvestedOn ?? ""));
   // Charts follow the active run; with none, the last finished one, so a
   // room between runs still shows what happened.
@@ -108,6 +115,9 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
   const chartedEnd = charted?.status === "harvested" && charted.harvestedOn ? charted.harvestedOn : today;
   // Compare draws runs of live flower rooms only, so an archived room offers no link.
   const lastOfStrain = charted && room.kind === "flower" && !room.archivedAt ? lastRunOfStrain(charted, cycles, withEntries, rooms) : null;
+  // A finished run is drawn against the targets it ended with, when it kept them.
+  const judged = withRunTargets(room, charted);
+  const jt = judged.targets;
   // The same run, newest first, for the videos, the sheet photos and "all entries".
   const runEntries = rs.map((r) => r.c).sort((a, b) => b.day.localeCompare(a.day) || b.at - a.at);
   const sheets = runEntries.filter((c) => c.sheetUrl);
@@ -121,20 +131,20 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
   const heldBack = checkins.length - listed.length;
   const t = room.targets;
   const latest = checkins[0];
-  const ec = ecSeries(rs, room);
+  const ec = ecSeries(rs, judged);
   const vpd: Series[] = [
     {
       name: "VPD kPa",
       slot: "primary",
-      band: t.vpd,
+      band: jt.vpd,
       dots: true,
       minSpan: MIN_SPAN.vpd,
       points: rs.filter((r) => r.c.tempF !== undefined && r.c.rh !== undefined).map((r) => ({ x: r.day, y: vpdKpa(r.c.tempF, r.c.rh) ?? 0 })),
     },
   ];
-  const co2: Series[] = [{ name: "CO₂ ppm", slot: "fourth", band: t.co2, dots: true, minSpan: MIN_SPAN.co2, points: rs.filter((r) => r.c.co2 !== undefined).map((r) => ({ x: r.day, y: r.c.co2! })) }];
+  const co2: Series[] = [{ name: "CO₂ ppm", slot: "fourth", band: jt.co2, dots: true, minSpan: MIN_SPAN.co2, points: rs.filter((r) => r.c.co2 !== undefined).map((r) => ({ x: r.day, y: r.c.co2! })) }];
   const now = nowOf(checkins);
-  const weeks = Math.max(1, Math.ceil(room.flowerDays / 7));
+  const weeks = Math.max(1, Math.ceil(total / 7));
   const week = day ? Math.min(weeks, Math.ceil(day / 7)) : 0;
   const built = buildSchedule(room.schedule, room.emittersPerPlant, room.emitterGph, room.containerGal);
   const lightsOn = parseHHMM(room.schedule?.lightsOn);
@@ -169,6 +179,30 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
   const scheduledLine = addedItem ? `Scheduled "${addedItem.title}" for ${fmtDayName(addedItem.date, today)}.` : isISODate(addedDay) ? `Scheduled for ${fmtDayName(addedDay, today)}.` : "The item is scheduled.";
   const tasksToday = rb ? tally(rb.today) : null;
 
+  // The run forms: the run a message is about, the run a date ran into, and
+  // the box a refusal belongs beside. One whose box is not on the page (a run
+  // was started in another tab meanwhile) is said at the top of the card.
+  const named = sp.run ? (cycles.find((c) => c.id === sp.run && c.roomId === room.id) ?? null) : null;
+  const other = sp.with ? (cycles.find((c) => c.id === sp.with && c.roomId === room.id) ?? null) : null;
+  const runErr = runErrText(sp.err, { run: named ?? cycle, other, today });
+  const runField: RunField | undefined = sp.err === "overlap" ? "flipDate" : sp.err ? RUN_ERR_FIELD[sp.err] : undefined;
+  const startForm = !cycle && room.kind === "flower";
+  const besideBox = !!runErr && !!runField && (startForm ? runField === "flipDate" || runField === "plannedHarvest" : !!cycle && (runField === "harvestedOn" || runField === "dryGrams"));
+  const boxErr = (f: RunField) => (besideBox && runField === f ? runErr : null);
+  const savedRun = sp.saved && RUN_SAVED.has(sp.saved) ? sp.saved : null;
+  const savedText =
+    savedRun === "run" && cycle
+      ? `${cycle.genetic || "The run"} has started. Today is day ${day ?? 0} of ${total}.`
+      : savedRun === "harvest" && named?.harvestedOn
+        ? `The harvest of ${named.genetic || "the run"} is recorded for ${fmtShortDate(named.harvestedOn, today)}. The run is listed under Past runs.`
+        : savedRun === "removed"
+          ? "The run was removed. Its flip and planned harvest left the calendar too."
+          : savedRun === "reopened" && named
+            ? `The run was removed. Its flip and planned harvest left the calendar too. ${named.genetic || "The run before it"} is on again, because starting the removed run had closed it.`
+            : null;
+  const startKeep = `${facility.slug}:start:${room.id}`;
+  const endKeep = (id: string) => `${facility.slug}:harvest:${id}`;
+
   const liveLink = (what: string) =>
     live ? (
       <a href={live.liveUrl} target="_blank" rel="noopener noreferrer" className="btn-small">
@@ -190,7 +224,17 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           <h1 className="mt-2 text-3xl sm:text-4xl">{room.name}</h1>
           {cycle && (
             <p className="mt-2 text-[15px] text-muted">
-              <span className="font-semibold text-bone">Day {day ?? 0}</span> of {room.flowerDays} · {cycle.genetic || "Unnamed run"}
+              <span className="font-semibold text-bone">Day {day ?? 0}</span> of {total} · {cycle.genetic || "Unnamed run"}
+            </p>
+          )}
+          {/* A new flower room opens here, and its start form is screens below, at the foot of the page. */}
+          {startForm && !room.archivedAt && (
+            <p className="mt-2 text-[15px] text-muted">
+              This room has no run on.{" "}
+              <a href="#run" className="hit font-semibold text-flare hover:underline">
+                Start the run
+              </a>{" "}
+              when the room flips.
             </p>
           )}
         </div>
@@ -240,7 +284,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           This is the demo, which has no database. What you just saved may not appear below. On a site with its database attached, it shows at once.
         </p>
       )}
-      {sp.saved && !WHERE[sp.saved] && <Note text={MESSAGES[sp.saved] ?? "Saved."} />}
+      {sp.saved && !WHERE[sp.saved] && !RUN_SAVED.has(sp.saved) && <Note text={MESSAGES[sp.saved] ?? "Saved."} />}
 
       {/* ── Latest readings, as rings ── */}
       <section aria-label="Latest readings" className="card mt-6 p-4 sm:p-5">
@@ -265,7 +309,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
       {/* ── The room and its profile ── */}
       <section className="mt-6 grid gap-6 lg:grid-cols-[1.15fr_1fr]" aria-label="Room profile">
         <div className="card p-4 sm:p-5">
-          <RoomVisual room={room} tone={tone} progress={cycle && day ? Math.min(1, day / Math.max(1, room.flowerDays)) : undefined} lit={isLit(room.schedule, minutesNowIn(facility.timezone))} />
+          <RoomVisual room={room} tone={tone} progress={cycle && day ? Math.min(1, day / total) : undefined} lit={isLit(room.schedule, minutesNowIn(facility.timezone))} />
           {flags.length > 0 && (
             <ul className="mt-3 space-y-0.5 border-t border-line pt-3 text-sm text-muted">
               {flags.map((f, i) => (
@@ -286,7 +330,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           </div>
           <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5 text-sm">
             <dt className="text-muted">Day of flower</dt>
-            <dd className="text-bone">{cycle ? `${day ?? 0} of ${room.flowerDays}, flipped ${fmtDay(cycle.flipDate)}` : "No active run"}</dd>
+            <dd className="text-bone">{cycle ? `${day ?? 0} of ${total}, flipped ${fmtDay(cycle.flipDate)}` : "No active run"}</dd>
             <dt className="text-muted">Genetics</dt>
             <dd className="text-bone">{cycle?.genetic || room.genetics || "Not recorded"}</dd>
             <dt className="text-muted">Feed EC / pH</dt>
@@ -356,7 +400,17 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
             </div>
           </div>
         ) : (
-          <p className="card mt-4 px-5 py-4 text-sm text-muted">{room.kind === "flower" ? "The daily list starts when the room has a run on." : "The daily list runs on flower rooms. Scheduled items for this room are below."}</p>
+          <p className="card mt-4 px-5 py-4 text-sm text-muted">
+            {room.kind === "flower" ? "The daily list starts when the room has a run on." : "The daily list runs on flower rooms. Scheduled items for this room are below."}
+            {startForm && !room.archivedAt && (
+              <>
+                {" "}
+                <a href="#run" className="hit font-semibold text-flare hover:underline">
+                  Start the run
+                </a>
+              </>
+            )}
+          </p>
         )}
 
         <div className="card mt-6 p-4 sm:p-5">
@@ -452,6 +506,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         <div className="card mt-4 p-4 sm:p-5">
           <ScheduleView room={room} editHref={`${here}/edit#schedule`} />
         </div>
+        {judged !== room && <p className="mt-6 text-xs text-muted">The charts below are the last run's, against the targets the room had when that run ended.</p>}
 
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
           <div className="card min-w-0 p-4 sm:p-5 lg:col-span-2">
@@ -476,9 +531,9 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           </div>
           <div className="card min-w-0 p-4 sm:p-5">
             <h3 className="text-lg text-bone">Runoff %</h3>
-            <p className="text-xs text-muted">Target {t.runoffPct[0]} to {t.runoffPct[1]}</p>
+            <p className="text-xs text-muted">Target {jt.runoffPct[0]} to {jt.runoffPct[1]}</p>
             <div className="mt-2">
-              <LineChart series={runoffSeries(rs, room)} width={400} height={240} ariaLabel={`Runoff percentage for ${room.name}`} />
+              <LineChart series={runoffSeries(rs, judged)} width={400} height={240} ariaLabel={`Runoff percentage for ${room.name}`} />
             </div>
           </div>
           <div className="card min-w-0 p-4 sm:p-5">
@@ -573,11 +628,14 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           <h2 className="text-2xl text-bone">Environment</h2>
           {liveLink("environment graphs")}
         </div>
-        <p className="mt-2 text-xs text-muted">From the dated entries, against the setpoints on the room profile. VPD is air VPD worked out from temperature and RH.</p>
+        <p className="mt-2 text-xs text-muted">
+          {/* Between runs the charts are the last run's, judged as it ended (withRunTargets), while the profile shows the next run's setpoints. */}
+          {judged !== room ? "From the last run's entries, against the targets the room had when that run ended." : "From the dated entries, against the setpoints on the room profile."} VPD is air VPD worked out from temperature and RH.
+        </p>
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           {[
-            { title: "Temperature °F", series: tempSeries(rs, room), label: `Temperature for ${room.name}` },
-            { title: "RH %", series: rhSeries(rs, room), label: `Relative humidity for ${room.name}` },
+            { title: "Temperature °F", series: tempSeries(rs, judged), label: `Temperature for ${room.name}` },
+            { title: "RH %", series: rhSeries(rs, judged), label: `Relative humidity for ${room.name}` },
             { title: "VPD kPa", series: vpd, label: `Vapour pressure deficit for ${room.name}` },
             { title: "CO₂ ppm", series: co2, label: `Carbon dioxide for ${room.name}` },
           ].map((c) => (
@@ -680,36 +738,62 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
       <section id="run" className="mt-12 grid scroll-mt-28 gap-6 lg:grid-cols-2">
         <div className="card p-5">
           <p className="eyebrow">Current run</p>
+          {savedText && (
+            <Notice tone="ok" className="mt-3">
+              {savedText}
+            </Notice>
+          )}
+          {runErr && !besideBox && (
+            <Notice tone="error" className="mt-3">
+              {runErr}
+            </Notice>
+          )}
+          {/* The form a save came from is gone from the page, so its kept copy is let go here. */}
+          {savedRun === "run" && <KeepTyped id={startKeep} done />}
+          {savedRun === "harvest" && named && <KeepTyped id={endKeep(named.id)} done />}
           {cycle ? (
             <>
               <p className="mt-2 font-display text-2xl font-bold text-bone">
-                Day {day ?? 0} <span className="text-base font-semibold text-muted">of {room.flowerDays}</span>
+                Day {day ?? 0} <span className="text-base font-semibold text-muted">of {total}</span>
               </p>
               <p className="mt-1 text-sm text-muted">
-                {cycle.genetic || "Unnamed run"}. Flipped {fmtDay(cycle.flipDate)}, planned harvest {fmtDay(cycle.plannedHarvest ?? addDays(cycle.flipDate, room.flowerDays - 1))}.
+                {cycle.genetic || "Unnamed run"}. Flipped {fmtDay(cycle.flipDate)}, planned harvest {fmtDay(ownHarvest(cycle) ?? addDays(cycle.flipDate, total - 1))}.
               </p>
-              <p className="mt-2 text-sm">
-                <Link href={runHref(cycle.id)} className="font-semibold text-flare hover:underline">
+              <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                <Link href={runHref(cycle.id)} className="py-1 font-semibold text-flare hover:underline">
                   Everything from this run
                 </Link>
+                <Link href={`${runHref(cycle.id)}?correct=1#correct`} className="py-1 font-semibold text-flare hover:underline">
+                  Correct this run
+                </Link>
               </p>
-              <details className="mt-4">
-                <summary className="cursor-pointer text-sm font-semibold text-flare">Record the harvest</summary>
-                <form action={endCycle} className="mt-3 space-y-3">
+              <details className="mt-3" open={besideBox || undefined}>
+                <summary className="cursor-pointer py-2 text-sm font-semibold text-flare">Record the harvest</summary>
+                <form action={endCycle} className="mt-2 space-y-3">
+                  <KeepTyped id={endKeep(cycle.id)} />
+                  <OnceToken />
                   <input type="hidden" name="slug" value={facility.slug} />
                   <input type="hidden" name="cycleId" value={cycle.id} />
-                  <div>
-                    <label className="label" htmlFor="harvestedOn">
-                      Harvested on
-                    </label>
-                    <input id="harvestedOn" name="harvestedOn" type="date" className="field" defaultValue={today} />
-                  </div>
+                  <RunDate id="harvestedOn" label="Harvested on" defaultValue={today} min={cycle.flipDate} max={today} error={boxErr("harvestedOn")} />
                   <div>
                     <label className="label" htmlFor="dryGrams">
                       Dry weight, grams (optional)
                     </label>
-                    <input id="dryGrams" name="dryGrams" type="number" inputMode="decimal" min={0} className="field" />
-                    <span className="hint">Feeds the grams per square foot on the quarterly report.</span>
+                    <input
+                      id="dryGrams"
+                      name="dryGrams"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      step="any"
+                      className="field"
+                      aria-invalid={boxErr("dryGrams") ? true : undefined}
+                      aria-describedby={boxErr("dryGrams") ? "dryGrams-err" : "dryGrams-hint"}
+                    />
+                    <span id="dryGrams-hint" className="hint">
+                      Feeds the grams per square foot on the quarterly report.
+                    </span>
+                    <BoxError id="dryGrams-err" text={boxErr("dryGrams")} />
                   </div>
                   <div>
                     <label className="label" htmlFor="cnote">
@@ -717,17 +801,19 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
                     </label>
                     <input id="cnote" name="note" className="field" maxLength={1000} />
                   </div>
-                  <button type="submit" className="btn-ghost w-full">
+                  <SubmitButton className="btn-ghost w-full" pendingText="Closing the run…">
                     Close this run
-                  </button>
+                  </SubmitButton>
                 </form>
               </details>
             </>
           ) : (
             <>
               <p className="mt-2 text-sm text-muted">{room.kind === "flower" ? "No active run. Start one when the room flips." : "Runs are tracked on flower rooms."}</p>
-              {room.kind === "flower" && (
+              {startForm && (
                 <form action={startCycle} className="mt-4 space-y-3">
+                  <KeepTyped id={startKeep} />
+                  <OnceToken />
                   <input type="hidden" name="slug" value={facility.slug} />
                   <input type="hidden" name="roomId" value={room.id} />
                   <div>
@@ -736,22 +822,11 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
                     </label>
                     <input id="genetic" name="genetic" className="field" defaultValue={room.genetics} maxLength={120} />
                   </div>
-                  <div>
-                    <label className="label" htmlFor="flipDate">
-                      Flip date
-                    </label>
-                    <input id="flipDate" name="flipDate" type="date" className="field" defaultValue={today} />
-                  </div>
-                  <div>
-                    <label className="label" htmlFor="plannedHarvest">
-                      Planned harvest (optional)
-                    </label>
-                    <input id="plannedHarvest" name="plannedHarvest" type="date" className="field" />
-                    <span className="hint">Blank uses the {room.flowerDays}-day flower duration on the profile.</span>
-                  </div>
-                  <button type="submit" className="btn-primary w-full">
+                  <RunDate id="flipDate" label="Flip date" defaultValue={today} max={today} error={boxErr("flipDate")} />
+                  <RunDate id="plannedHarvest" label="Planned harvest (optional)" hint={`Blank uses the ${room.flowerDays}-day flower duration on the profile.`} error={boxErr("plannedHarvest")} />
+                  <SubmitButton className="btn-primary w-full" pendingText="Starting the run…">
                     Start the run
-                  </button>
+                  </SubmitButton>
                 </form>
               )}
             </>

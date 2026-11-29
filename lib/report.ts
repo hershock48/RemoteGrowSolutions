@@ -1,6 +1,7 @@
 import type { ActionItem, CalEvent, Checkin, Cycle, Room } from "./types";
 import type { Flag } from "./rules";
 import { addDays, diffDays, fmtDay, flowerDay } from "./dates";
+import { runDays } from "./series";
 
 /**
  * The weekly report, drafted from the data.
@@ -114,7 +115,7 @@ export function draftReport(input: WeekInput): Draft {
     const until = diffDays(weekEnd, harvestOn);
     if (until >= 0 && until <= 14) ahead.push(`${room.name} reaches its planned harvest ${fmtDay(harvestOn)}, ${until} days after this week closes.`);
     const d = flowerDay(cycle.flipDate, addDays(weekEnd, 1));
-    if (d !== null) ahead.push(`${room.name} opens next week on day ${d} of ${room.flowerDays}.`);
+    if (d !== null) ahead.push(`${room.name} opens next week on day ${d} of ${runDays(room, cycle)}.`);
   }
 
   for (const f of flags.filter((x) => x.severity !== "info")) exceptions.push(`${f.roomName}: ${f.text}`);

@@ -1,6 +1,7 @@
 import type { Checkin, Cycle, Room } from "./types";
 import type { Series } from "./chart";
 import { addDays, diffDays, flowerDay, weekStart } from "./dates";
+import { closedByNextRun, isPhantomRun } from "./runs";
 
 /**
  * Readings into chart series, and the three overview figures (crop timeline,
@@ -102,6 +103,16 @@ export function lastRunOfStrain(run: Cycle, cycles: Cycle[], withEntries: Set<st
   );
 }
 
+/**
+ * The room as a run is judged by. A finished run that kept the targets it
+ * ended with is drawn against those, so changing the room's setpoints for the
+ * next run does not turn its readings into alerts. A run that is on, or one
+ * that ended before runs kept their targets, is drawn against today's.
+ */
+export function withRunTargets(room: Room, cycle: Cycle | null | undefined): Room {
+  return cycle?.status === "harvested" && cycle.targets ? { ...room, targets: cycle.targets } : room;
+}
+
 /* ------------------------------ timeline ------------------------------ */
 
 export type Timeline = {
@@ -114,10 +125,27 @@ export type Timeline = {
   over: number;
 };
 
+/**
+ * The run's own planned harvest, when it falls after its flip. Runs started
+ * before 2026-11-28 could store one before the flip; those read as if none
+ * was typed, until it is corrected on the run's page.
+ */
+export const ownHarvest = (cycle: Cycle): string | undefined => (cycle.plannedHarvest && cycle.plannedHarvest > cycle.flipDate ? cycle.plannedHarvest : undefined);
+
+/**
+ * How many days a run is planned to last: to its own planned harvest when it
+ * has one, else the room's flower duration. "Day 62 of 63" on a run planned
+ * for 77 days read as a harvest due tomorrow.
+ */
+export function runDays(room: Room, cycle: Cycle): number {
+  const planned = ownHarvest(cycle);
+  return planned ? diffDays(cycle.flipDate, planned) + 1 : Math.max(1, room.flowerDays);
+}
+
 export function timeline(room: Room, cycle: Cycle, today: string): Timeline {
-  const total = Math.max(1, room.flowerDays);
+  const total = runDays(room, cycle);
   const day = flowerDay(cycle.flipDate, today) ?? 0;
-  const harvestOn = cycle.plannedHarvest ?? addDays(cycle.flipDate, total - 1);
+  const harvestOn = ownHarvest(cycle) ?? addDays(cycle.flipDate, total - 1);
   const over = Math.max(0, diffDays(harvestOn, today));
   return { day, total, frac: Math.max(0, Math.min(1, day / total)), harvestOn, over };
 }
@@ -174,7 +202,9 @@ export type Kpis = {
 };
 
 export function quarterKpis(cycles: Cycle[], rooms: Room[], quarter: Quarter): Kpis {
-  const done = cycles.filter((c) => c.status === "harvested" && c.harvestedOn && c.harvestedOn >= quarter.from && c.harvestedOn <= quarter.to);
+  // A run a double press closed before its own flip was never harvested. A
+  // harvest typed before the flip was, and keeps its weight; it adds no days.
+  const done = cycles.filter((c) => c.status === "harvested" && c.harvestedOn && !isPhantomRun(c) && c.harvestedOn >= quarter.from && c.harvestedOn <= quarter.to);
   const yields = done
     .map((c) => {
       const room = rooms.find((r) => r.id === c.roomId);
@@ -182,7 +212,9 @@ export function quarterKpis(cycles: Cycle[], rooms: Room[], quarter: Quarter): K
       return room && room.canopySqft > 0 && typeof g === "number" && g > 0 ? g / room.canopySqft : null;
     })
     .filter((v): v is number => v !== null);
-  const days = done.map((c) => diffDays(c.flipDate, c.harvestedOn!) + 1).filter((n) => n > 0);
+  // A run closed by starting the next one has no harvest date of its own: its
+  // length counted the empty room until the next flip.
+  const days = done.filter((c) => !closedByNextRun(c)).map((c) => diffDays(c.flipDate, c.harvestedOn!) + 1).filter((n) => n > 0);
   const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
   return { quarter, harvests: done.length, gPerSqft: mean(yields), daysInFlower: mean(days), weighed: yields.length };
 }

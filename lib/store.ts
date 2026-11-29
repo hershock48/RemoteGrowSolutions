@@ -230,6 +230,11 @@ export const store = {
     const { rows } = await d.query(`SELECT data FROM cycles WHERE id = $1`, [id]);
     return rows.length ? (rows[0].data as Cycle) : null;
   },
+  /** Only for a run that holds nothing: no entries and no weight (removeRun checks). */
+  async deleteCycle(id: string) {
+    const d = await db();
+    await d.query(`DELETE FROM cycles WHERE id = $1`, [id]);
+  },
 
   /* check-ins */
   async saveCheckin(c: Checkin) {
@@ -352,6 +357,12 @@ export const store = {
       `SELECT data FROM events WHERE facility_id = $1 AND date >= $2 AND date <= $3 ORDER BY date ASC`,
       [facilityId, fromDate, toDate]
     );
+    return rows.map((r) => r.data as CalEvent);
+  },
+  /** The items one run wrote (its flip and planned harvest), wherever their dates have moved to. */
+  async eventsForCycle(facilityId: string, cycleId: string): Promise<CalEvent[]> {
+    const d = await db();
+    const { rows } = await d.query(`SELECT data FROM events WHERE facility_id = $1 AND data->>'cycleId' = $2 ORDER BY date ASC`, [facilityId, cycleId]);
     return rows.map((r) => r.data as CalEvent);
   },
   /** Open tasks dated before a day: the overdue list. */

@@ -13,6 +13,7 @@ import { store } from "@/lib/store";
 import { addDays, fmtDayLong, fmtDayName, fmtShortDate, fmtStamp, isISODate, todayIn, weekdayShort } from "@/lib/dates";
 import { agendaDays, byDay, FIRST_DAY, firstParam, flowerDayParts, flowerDaysOn, flowerWeekParts, isLate, isRunItem, LAST_DAY, runsInRoomOrder, weekFrom } from "@/lib/calendar";
 import type { CalEvent, EventKind } from "@/lib/types";
+import { runErrText } from "@/lib/runs";
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
 
@@ -102,7 +103,8 @@ export default async function Calendar({ params, searchParams }: { params: Promi
   const agenda = agendaDays(week, events, today);
   const said = savedLine(saved, isISODate(savedDay) ? savedDay : "", savedItem ? events.find((e) => e.id === savedItem) : undefined, today);
   // Why the last save was refused for its date, if it was.
-  const dateErr = err === "date" ? "Pick a date from 2000 to 2099." : "";
+  // A run's flip or planned harvest moved to a date the run cannot take (saveEvent) says why under the same box.
+  const dateErr = err === "date" ? "Pick a date from 2000 to 2099." : (runErrText(err) ?? "");
 
   return (
     <Shell facility={facility} viewer={viewer} backend={store.backend} current="/calendar">
