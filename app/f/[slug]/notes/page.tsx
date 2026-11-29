@@ -4,14 +4,14 @@ import { cache } from "react";
 import Shell from "@/components/Shell";
 import FocusTarget from "@/components/FocusTarget";
 import Notice from "@/components/Notice";
-import PrintButton from "@/components/PrintButton";
+import PrintButton, { PrintOnArrival } from "@/components/PrintButton";
 import { requireFacility } from "@/lib/load";
 import { store } from "@/lib/store";
 import { fmtDayName, fmtShortDate } from "@/lib/dates";
 import { SITE } from "@/lib/site";
 import type { CallNote } from "@/lib/types";
 
-type Params = { params: Promise<{ slug: string }>; searchParams: Promise<{ saved?: string; id?: string; ticked?: string; all?: string }> };
+type Params = { params: Promise<{ slug: string }>; searchParams: Promise<{ saved?: string; id?: string; ticked?: string; all?: string; print?: string }> };
 
 // One gate per request, shared by the title and the page.
 const access = cache(requireFacility);
@@ -68,7 +68,8 @@ export default async function Notes({ params, searchParams }: Params) {
                 Write up a call
               </Link>
             )}
-            {notes.length > 0 && <PrintButton />}
+            {/* The sheet holds every call: with only the newest few listed, the button prints from the whole list. */}
+            {notes.length > 0 && <PrintButton href={notes.length < total ? `${base}/notes?all=1&print=1` : undefined} />}
           </div>
         </div>
         {sp.saved && !saved && viewer === "rgs" && <Notice className="no-print mt-4">Saved.</Notice>}
@@ -137,6 +138,7 @@ export default async function Notes({ params, searchParams }: Params) {
         )}
       </div>
       {sp.all && <FocusTarget id="older" />}
+      {sp.print === "1" && <PrintOnArrival />}
       <div className="print-footer" aria-hidden="true">
         {SITE.name} · {facility.name} · call notes
       </div>
