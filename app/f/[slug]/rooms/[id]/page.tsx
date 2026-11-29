@@ -269,9 +269,14 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           )}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href={entryHref} className="btn-primary">
-            Enter data
-          </Link>
+          {/* An archived room takes no new entries (the entry page says so too). */}
+          {room.archivedAt ? (
+            <p className="max-w-xs self-center text-sm text-muted">Archived, so it takes no new entries. To enter data, untick Archive on its profile.</p>
+          ) : (
+            <Link href={entryHref} className="btn-primary">
+              Enter data
+            </Link>
+          )}
           <Link href={`${here}/edit`} className="btn-ghost">
             Edit room profile
           </Link>

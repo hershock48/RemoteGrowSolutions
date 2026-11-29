@@ -1,3 +1,5 @@
+import { photoExt } from "@/lib/entry";
+
 /**
  * Make a phone photo small enough to send, in the browser, before it leaves
  * the phone.
@@ -11,10 +13,15 @@
  *
  * It never makes things worse: anything it cannot read (an old browser, a
  * format the browser cannot decode) comes back untouched, and so does a file
- * that would not get smaller. The server still checks type and size.
+ * that would not get smaller. The exception is a type the site does not keep
+ * (a HEIF, a TIFF, a GIF, a file with no type at all): wherever the browser
+ * can read it, it comes back as JPEG even when that is larger, because the
+ * form would otherwise have to refuse it. The form and the server still check
+ * type and size.
  */
 export async function shrinkImage(file: File, maxEdge = 2200, quality = 0.82): Promise<File> {
-  if (!file.type.startsWith("image/") || typeof createImageBitmap !== "function") return file;
+  if (!(file.type.startsWith("image/") || file.type === "") || typeof createImageBitmap !== "function") return file;
+  const kept = !!photoExt(file.type);
   try {
     const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
     const scale = Math.min(1, maxEdge / Math.max(bmp.width, bmp.height));
@@ -37,7 +44,7 @@ export async function shrinkImage(file: File, maxEdge = 2200, quality = 0.82): P
     g.drawImage(bmp, 0, 0, canvas.width, canvas.height);
     bmp.close();
     const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", quality));
-    if (!blob || blob.size >= file.size) return file;
+    if (!blob || (kept && blob.size >= file.size)) return file;
     return new File([blob], `${file.name.replace(/\.[^.]+$/, "") || "photo"}.jpg`, { type: "image/jpeg", lastModified: file.lastModified });
   } catch {
     return file;

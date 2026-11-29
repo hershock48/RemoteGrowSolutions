@@ -18,10 +18,11 @@ import { draftReport, draftWeekFor, reportLines, sameWords } from "@/lib/report"
 import { dayOf } from "@/lib/rules";
 import { checkRun, holdsNothing, overlapping, refile, reopenable, sameDays, type RunErr } from "@/lib/runs";
 import { exportsForRoom, exportsOfRun, runReadings } from "@/lib/series";
-import { EQUIPMENT_CATEGORIES, SERVICE_LEVELS, SITE } from "@/lib/site";
+import { CHECKIN_FIELDS, EQUIPMENT_CATEGORIES, SERVICE_LEVELS, SITE } from "@/lib/site";
+import { cleanReading, photoExt, photoFits, ZONE_PARTS, ZONE_SLOTS, zonesAfter } from "@/lib/entry";
 import { open, seal, secretsReady } from "@/lib/secret";
 import { newId, store } from "@/lib/store";
-import { videoPrefix } from "@/lib/video";
+import { looksLikeVideo, videoPrefix } from "@/lib/video";
 import { checkAroyaKey } from "@/lib/vendors";
 import { formValues, postedValues, readNumbers, readSchedule, readTargets, roomChanges, staleParts, targetChanges } from "@/lib/roomform";
 import type { CalEvent, CallNote, Checkin, Cycle, EventKind, Facility, Readiness, Report, ReportText, Room, RoomKind, SensorConnection, TaskAuto, TaskTemplate, ZoneRead } from "@/lib/types";
@@ -402,18 +403,17 @@ async function moveRunWith(facility: Facility, e: CalEvent, date: string, viewer
 
 /* ------------------------------ check-ins ------------------------------ */
 
-const READ_SLOTS = [
-  ["a", "plant", 1],
-  ["b", "plant", 2],
-  ["row", "row", 0],
-] as const;
-
 /**
  * One entry per room per day. Entering more later the same day adds to it:
  * temperature in the morning, runoff in the afternoon, and both land on the
- * same record, which is what lets a task tick the moment its part is in. A
- * blank box keeps what was there; a zone that is re-entered replaces that
+ * same record, which is what lets a task tick the moment its part is in. The
+ * form shows what is saved, so an emptied box takes that reading out (see
+ * WHAT AN EMPTY BOX MEANS below); a zone that is re-entered replaces that
  * zone's reads.
+ *
+ * Readings are read as the form reads them (lib/entry.ts): a decimal comma is
+ * a point, a comma that could be read two ways is refused, and so is a number
+ * outside its box's limits. Each is rounded to the places its box keeps.
  */
 export async function saveCheckin(fd: FormData): Promise<void> {
   const { facility, viewer, today } = await gate(str(fd, "slug", 40));
@@ -429,7 +429,7 @@ export async function saveCheckin(fd: FormData): Promise<void> {
   const fields = ["tempF", "rh", "ppfd", "co2", "feedEc", "feedPh", "shotMin", "shotsPerDay", "substrateWc", "substrateEc", "dryback"] as const;
   const values: Partial<Record<(typeof fields)[number], number>> = {};
   for (const f of fields) {
-    const v = num(fd, f);
+    const v = cleanReading(str(fd, f, 40), CHECKIN_FIELDS.find((d) => d.id === f)!);
     if (bad(v)) redirect(`${back}&err=${f}`);
     if (v !== undefined) values[f] = v;
   }
@@ -437,11 +437,14 @@ export async function saveCheckin(fd: FormData): Promise<void> {
   const zoneCount = Math.max(1, Math.floor(room.feedZones ?? 1));
   const submitted: ZoneRead[] = [];
   for (let z = 1; z <= zoneCount; z++) {
-    for (const [k, source, n] of READ_SLOTS) {
-      const ec = num(fd, `z${z}_${k}_ec`);
-      const ph = num(fd, `z${z}_${k}_ph`);
-      const ml = num(fd, `z${z}_${k}_ml`);
-      if (bad(ec) || bad(ph) || bad(ml)) redirect(`${back}&err=runoff`);
+    for (const { k, source, n } of ZONE_SLOTS) {
+      const read: Partial<Record<(typeof ZONE_PARTS)[number]["k"], number>> = {};
+      for (const p of ZONE_PARTS) {
+        const v = cleanReading(str(fd, `z${z}_${k}_${p.k}`, 40), p);
+        if (bad(v)) redirect(`${back}&err=z${z}_${k}_${p.k}`);
+        if (v !== undefined) read[p.k] = v;
+      }
+      const { ec, ph, ml } = read;
       if (ec !== undefined || ph !== undefined || ml !== undefined) submitted.push({ zone: z, source, n, ec, ph, ml });
     }
   }
@@ -456,33 +459,55 @@ export async function saveCheckin(fd: FormData): Promise<void> {
   // then it only ADDS, reading by reading, and never removes.
   const seen = Number(str(fd, "seen", 20)) || 0;
   const upToDate = !existing || existing.at <= seen;
+  // On a form that is out of date, a box left as it was drawn holds the older
+  // save, and posting it back undid the newer one (a CO2 of 1180 went back to
+  // 1150). The page sends the boxes the person changed (`changed`), and then
+  // only those count. A form sent with scripts off, or drawn by the code
+  // before this, sends no list, and every box it holds counts.
+  const changed = fd.has("changed") ? new Set(str(fd, "changed", 4000).split(" ")) : null;
+  const counts = (name: string) => upToDate || !changed || changed.has(name);
 
   const readings: Partial<Record<(typeof fields)[number], number>> = {};
   for (const f of fields) {
     // A box the form did not show at all (shot length, on a room with a schedule) is left as it was.
     const keep = !upToDate || !fd.has(f);
-    const v = values[f] ?? (keep ? existing?.[f] : undefined);
+    const v = (counts(f) ? values[f] : undefined) ?? (keep ? existing?.[f] : undefined);
     if (v !== undefined) readings[f] = v;
   }
 
-  const slot = (r: ZoneRead) => `${r.zone}|${r.source}|${r.n}`;
-  const sent = new Set(submitted.map(slot));
-  const zones = (upToDate ? submitted : [...(existing?.zones ?? []).filter((r) => !sent.has(slot(r))), ...submitted]).sort((x, y) => x.zone - y.zone || x.n - y.n);
+  const zones = zonesAfter(submitted, existing?.zones, upToDate, changed);
 
   const typed = str(fd, "observations", 3000);
-  const observations = upToDate ? typed : typed || existing?.observations || "";
+  const observations = upToDate ? typed : (counts("observations") && typed) || existing?.observations || "";
   // With nowhere to keep a file, one that arrives anyway counts for nothing.
   // It must not turn an otherwise empty form into an entry that holds nothing.
   const canStore = !!process.env.BLOB_READ_WRITE_TOKEN;
   const photo = fd.get("photo");
-  const hasPhoto = canStore && photo instanceof File && photo.size > 0;
-  // The photo of the paper runoff sheet. "Take it off this day" on the form
-  // removes the one on file; a new photo wins over that tick.
   const sheet = fd.get("sheet");
-  const hasSheet = canStore && sheet instanceof File && sheet.size > 0;
-  const dropSheet = str(fd, "sheetRemove", 4) === "yes" && !hasSheet;
+  const photoSent = canStore && photo instanceof File && photo.size > 0;
+  const sheetSent = canStore && sheet instanceof File && sheet.size > 0;
+  // A photo the site does not keep (a HEIF, a TIFF, over 4 MB) is left off
+  // and the form says so. It used to refuse the whole entry, and every typed
+  // reading went with it. The form converts or refuses most of them before
+  // the send; this is for the rest, and for a form sent with scripts off.
+  const hasPhoto = photoSent && photoFits(photo);
+  const hasSheet = sheetSent && photoFits(sheet);
+  // "Take it off this day" on the form sends the address of the photo it was
+  // ticked beside, so it only ever takes off that one: a form drawn before a
+  // newer photo arrived, or a tick put back from a copy kept on the phone,
+  // cannot take off the newer one. A new photo wins over the tick. A form
+  // drawn by the code before this one sends sheetRemove=yes, for the sheet on file.
+  const ticked = (name: string, url: string | undefined, before = false) => {
+    const v = str(fd, name, 600);
+    return !!url && (v === url || (before && v === "yes"));
+  };
+  const dropSheet = !hasSheet && ticked("sheetRemove", existing?.sheetUrl, true);
+  const dropPhoto = !hasPhoto && ticked("photoRemove", existing?.photoUrl);
   const keepsSheet = !!existing?.sheetUrl && !dropSheet;
-  if (!existing && Object.keys(values).length === 0 && submitted.length === 0 && !typed && !hasPhoto && !hasSheet) redirect(`${back}&err=empty`);
+  const keepsPhoto = !!existing?.photoUrl && !dropPhoto;
+  if (!existing && Object.keys(values).length === 0 && submitted.length === 0 && !typed && !hasPhoto && !hasSheet) {
+    redirect(`${back}&err=${photoSent ? "photo" : sheetSent ? "sheet" : "empty"}`);
+  }
 
   // An entry that predates runoff by zone carries single runoff figures and no
   // zone reads. The zone boxes are empty for it, and that must not erase them.
@@ -490,9 +515,10 @@ export async function saveCheckin(fd: FormData): Promise<void> {
   const agg = zones.length ? runoffFromZones(zones) : legacyRunoff;
 
   // Everything was cleared: the day has no entry any more.
-  if (existing && Object.keys(readings).length === 0 && zones.length === 0 && !observations && !hasPhoto && !hasSheet && !keepsSheet && !existing.photoUrl && !existing.videoUrl && agg.runoffEc === undefined && agg.runoffMl === undefined) {
+  if (existing && Object.keys(readings).length === 0 && zones.length === 0 && !observations && !hasPhoto && !hasSheet && !keepsSheet && !keepsPhoto && !existing.videoUrl && agg.runoffEc === undefined && agg.runoffMl === undefined) {
     await store.deleteCheckin(existing.id);
     if (existing.sheetUrl) await dropStored(existing.sheetUrl);
+    if (existing.photoUrl) await dropStored(existing.photoUrl);
     revalidatePath(base, "layout");
     redirect(`${base}/rooms/${room.id}${q({ saved: "cleared" })}#tasks`);
   }
@@ -525,7 +551,7 @@ export async function saveCheckin(fd: FormData): Promise<void> {
     runoffPct: agg.runoffMl !== undefined && dailyMl > 0 ? (agg.runoffMl / dailyMl) * 100 : undefined,
     zones: zones.length ? zones : undefined,
     observations,
-    photoUrl: existing?.photoUrl,
+    photoUrl: keepsPhoto ? existing?.photoUrl : undefined,
     // The video is attached on its own, by attachVideo, and a save of the boxes never drops it.
     videoUrl: existing?.videoUrl,
     sheetUrl: keepsSheet ? existing?.sheetUrl : undefined,
@@ -534,32 +560,48 @@ export async function saveCheckin(fd: FormData): Promise<void> {
 
   // The canopy photo and the photo of the paper runoff sheet ride to Vercel
   // Blob when the hosting has a store. With no token the entry saves without
-  // them and the form says so beforehand.
-  if (canStore) {
-    // Only an image, served as the image type WE name, at a URL nobody can
-    // guess from the ids: a public blob host must never serve an uploaded
-    // file with a content type the browser supplied.
-    const IMAGE_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic" };
-    const fits = (f: File) => !!IMAGE_TYPES[f.type] && f.size <= 4 * 1024 * 1024;
-    // Both are judged before either is sent, so a refused sheet never leaves a
-    // canopy photo stored against an entry that was not saved.
-    if (hasPhoto && !fits(photo)) redirect(`${back}&err=photo`);
-    if (hasSheet && !fits(sheet)) redirect(`${back}&err=sheet`);
+  // them and the form says so beforehand. Only an image, served as the image
+  // type WE name (photoExt), at a URL nobody can guess from the ids: a
+  // public blob host must never serve an uploaded file with a content type
+  // the browser supplied.
+  const left: string[] = [];
+  if (photoSent && !hasPhoto) left.push("photo");
+  if (sheetSent && !hasSheet) left.push("sheet");
+  if (hasPhoto || hasSheet) {
     const { put } = await import("@vercel/blob");
-    const send = async (f: File, name: string) =>
-      (await put(`${facility.slug}/${room.id}/${name}.${IMAGE_TYPES[f.type]}`, f, { access: "public", contentType: f.type, addRandomSuffix: true })).url;
-    if (hasPhoto) checkin.photoUrl = await send(photo, `${day}-${checkin.id}`);
-    if (hasSheet) checkin.sheetUrl = await send(sheet, `${day}-sheet-${checkin.id}`);
+    // Storage that does not answer costs the photo, not the readings.
+    const send = async (f: File, name: string): Promise<string | undefined> => {
+      try {
+        return (await put(`${facility.slug}/${room.id}/${name}.${photoExt(f.type)}`, f, { access: "public", contentType: f.type, addRandomSuffix: true })).url;
+      } catch {
+        left.push("store");
+        return undefined;
+      }
+    };
+    if (hasPhoto) checkin.photoUrl = (await send(photo, `${day}-${checkin.id}`)) ?? checkin.photoUrl;
+    if (hasSheet) checkin.sheetUrl = (await send(sheet, `${day}-sheet-${checkin.id}`)) ?? checkin.sheetUrl;
   }
 
+  // The day's video is attached on its own and can land while this save is on
+  // its way, which the photos above make seconds long. It is read again just
+  // before the write, so a save never takes a video off the day or puts a
+  // removed one back, and the save time is the write's.
+  checkin.videoUrl = (await store.checkinForDay(room.id, day))?.videoUrl;
+  checkin.at = Date.now();
   await store.saveCheckin(checkin);
   // Files this save took off the entry leave storage once the entry is right:
-  // a sheet that was ticked off, and a photo or a sheet that a new one
-  // replaced. Without this every retake was kept, and paid for, for good.
+  // a photo or a sheet that was ticked off, and one that a new one replaced.
+  // Without this every retake was kept, and paid for, for good.
   for (const old of [existing?.photoUrl, existing?.sheetUrl]) {
     if (old && old !== checkin.photoUrl && old !== checkin.sheetUrl) await dropStored(old);
   }
   revalidatePath(base, "layout");
+  // A photo left off lands back on the form, which says so and takes it again.
+  // So does a save made while the day's video is still going up (stay): the
+  // form moves on to the room once the video is on.
+  const code = left.includes("store") ? "store" : left.length === 2 ? "photos" : left[0];
+  if (code) redirect(`${back}&saved=${code}`);
+  if (str(fd, "stay", 1) === "1") redirect(`${back}&saved=entry`);
   // A day caught up later says which day it was, beside the week it landed in.
   redirect(`${base}/rooms/${room.id}${q({ saved: "checkin", day: day !== today ? day : undefined })}#tasks`);
 }
@@ -581,6 +623,24 @@ async function dropStored(url: string): Promise<void> {
     await del(url, { abortSignal: AbortSignal.timeout(8000) });
   } catch {
     /* see above */
+  }
+}
+
+/**
+ * Whether a stored file opens the way a video does (looksLikeVideo). Only the
+ * first bytes are read. If storage will not say, the checks before this one
+ * stand: the address, the path and the type are already confirmed.
+ */
+async function opensLikeVideo(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { headers: { Range: "bytes=0-15" }, cache: "no-store", signal: AbortSignal.timeout(8000) });
+    if (!res.ok || !res.body) return true;
+    const reader = res.body.getReader();
+    const first = await reader.read();
+    void reader.cancel().catch(() => {});
+    return !!first.value && looksLikeVideo(first.value);
+  } catch {
+    return true;
   }
 }
 
@@ -608,7 +668,7 @@ export async function attachVideo(input: VideoInput): Promise<VideoResult> {
   if ("error" in g) return { ok: false, error: g.error };
   const { facility, viewer, room, day } = g;
   const { head, del } = await import("@vercel/blob");
-  let stored: { url: string; pathname: string; contentType: string };
+  let stored: { url: string; pathname: string; contentType: string; size: number };
   try {
     stored = await head(String(input?.url ?? "").slice(0, 600), { abortSignal: AbortSignal.timeout(8000) });
   } catch {
@@ -616,6 +676,15 @@ export async function attachVideo(input: VideoInput): Promise<VideoResult> {
   }
   if (!stored.pathname.startsWith(videoPrefix(facility.slug, room.id, day)) || !stored.contentType.startsWith("video/")) {
     return { ok: false, error: "That file does not belong to this room and day." };
+  }
+  // An empty file, or one renamed .mp4, ticked the canopy line and then would not play.
+  if (stored.size === 0 || !(await opensLikeVideo(stored.url))) {
+    try {
+      await del(stored.url, { abortSignal: AbortSignal.timeout(8000) });
+    } catch {
+      /* an orphan in storage costs pennies */
+    }
+    return { ok: false, error: "That file is empty or is not a video, so it was not attached. Record the video again, then pick it." };
   }
 
   const existing = await store.checkinForDay(room.id, day);

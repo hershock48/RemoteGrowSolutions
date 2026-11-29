@@ -49,6 +49,12 @@ import { confirmedBy, plan, readCopy, refusedBy, sameAs, savedAtLabel, storageKe
  * It is for a form drawn from a record somebody else can save while it is
  * open (the room profile): a copy put back into the form drawn from their
  * save then changes only what this person typed.
+ *
+ * Two choices for a form that catches its own failed sends and stays on
+ * screen (the day's entry): savedElsewhere, when a save always lands on an
+ * address with saved=, so a send that ends here without one saved nothing and
+ * the copy stays; and offerUnsent, which offers a copy that was typed and
+ * never sent too, since a tap away from that form loses real work.
  */
 
 type Props = {
@@ -57,6 +63,10 @@ type Props = {
   done?: boolean;
   /** Keep only the boxes typed in, not every box. Every box must be uncontrolled. */
   typedOnly?: boolean;
+  /** A save always lands on an address with saved=. A send that ends with the form still here and no saved= keeps the copy, as sent. */
+  savedElsewhere?: boolean;
+  /** Offer a copy that was typed and never sent, as well as one that was sent. */
+  offerUnsent?: boolean;
   /** For the line's wrapper. Defaults to col-span-full, so it spans a grid form. */
   className?: string;
 };
@@ -72,7 +82,7 @@ export default function KeepTyped(props: Props) {
 
 type Say = { kind: "back"; files: string } | { kind: "offer"; at: number; files: string } | null;
 
-function Keeper({ id, storage = "session", done = false, typedOnly = false, className = "col-span-full" }: Props) {
+function Keeper({ id, storage = "session", done = false, typedOnly = false, savedElsewhere = false, offerUnsent = false, className = "col-span-full" }: Props) {
   const anchor = useRef<HTMLSpanElement>(null);
   const refused = !!useSearchParams()?.get("err");
   const { pending } = useFormStatus();
@@ -99,7 +109,7 @@ function Keeper({ id, storage = "session", done = false, typedOnly = false, clas
   useEffect(() => {
     const form = formOf();
     const copy = load(storage, id);
-    const p = plan({ copy, form: form ? readForm(form) : {}, refused, done, here: address() });
+    const p = plan({ copy, form: form ? readForm(form) : {}, refused, done, here: address(), offerUnsent });
     if (p === "clear") {
       drop(storage, id);
       setSay(null);
@@ -108,7 +118,7 @@ function Keeper({ id, storage = "session", done = false, typedOnly = false, clas
     if (p === "restore") putBack(form, copy);
     else if (p === "offer") setSay({ kind: "offer", at: copy.at, files: noun(form, copy.files) });
     // putBack and formOf only read refs and the props listed.
-  }, [id, storage, refused, done]);
+  }, [id, storage, refused, done, offerUnsent]);
 
   // Typing keeps a copy; sending marks it sent.
   useEffect(() => {
@@ -173,6 +183,8 @@ function Keeper({ id, storage = "session", done = false, typedOnly = false, clas
           // React empties the boxes once an action ends. Put the copy back over that.
           const copy = load(storage, id);
           if (copy && !sameAs(copy.fields, readForm(form))) putBack(form, copy);
+        } else if (savedElsewhere && !confirmedBy(window.location.search)) {
+          // The form caught a send that saved nothing (the wifi dropped): the copy stays, as sent.
         } else {
           drop(storage, id);
           setSay(null);
@@ -180,7 +192,7 @@ function Keeper({ id, storage = "session", done = false, typedOnly = false, clas
       }
     }
     was.current = pending;
-  }, [pending, id, storage]);
+  }, [pending, id, storage, savedElsewhere]);
 
   const offered = () => {
     const form = formOf();

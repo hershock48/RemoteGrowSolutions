@@ -168,33 +168,39 @@ export const US_STATES = ["Michigan", "Other"] as const;
  * The check-in fields, in the order the grower fills them. The room profile
  * supplies emitters, flow rate and container size, so the form asks only what
  * changes between visits. Sensor-fed values are optional and marked.
+ *
+ * `places` is how many decimal places a reading keeps: one more than a meter
+ * usually shows, so 78.25 °F or a feed EC of 2.345 is taken as typed. The
+ * server rounds to it. Shots per day is a count and keeps none. There is no
+ * step: the boxes take text (lib/entry.ts says why), and a step on a number
+ * box refused 78.25 before it was sent.
  */
 export type FieldDef = {
   id: string;
   label: string;
   unit?: string;
-  step?: string;
-  min?: number;
-  max?: number;
+  places: number;
+  min: number;
+  max: number;
   sensor?: boolean;
   group: "environment" | "irrigation" | "runoff" | "substrate";
 };
 
 export const CHECKIN_FIELDS: readonly FieldDef[] = [
-  { id: "tempF", label: "Temperature", unit: "°F", step: "0.1", min: 40, max: 120, group: "environment" },
-  { id: "rh", label: "Relative humidity", unit: "%", step: "0.1", min: 0, max: 100, group: "environment" },
-  { id: "ppfd", label: "PPFD", unit: "µmol/m²/s", step: "1", min: 0, max: 3000, group: "environment" },
-  { id: "co2", label: "CO₂", unit: "ppm", step: "1", min: 0, max: 5000, group: "environment", sensor: true },
-  { id: "feedEc", label: "Feed EC", unit: "mS/cm", step: "0.01", min: 0, max: 20, group: "irrigation" },
-  { id: "feedPh", label: "Feed pH", step: "0.01", min: 0, max: 14, group: "irrigation" },
-  { id: "shotMin", label: "Shot duration", unit: "min", step: "0.1", min: 0, max: 120, group: "irrigation" },
-  { id: "shotsPerDay", label: "Shots per day", step: "1", min: 0, max: 60, group: "irrigation" },
-  { id: "runoffEc", label: "Runoff EC", unit: "mS/cm", step: "0.01", min: 0, max: 30, group: "runoff" },
-  { id: "runoffPh", label: "Runoff pH", step: "0.01", min: 0, max: 14, group: "runoff" },
-  { id: "runoffMl", label: "Daily runoff", unit: "mL per plant", step: "1", min: 0, max: 50000, group: "runoff" },
-  { id: "substrateWc", label: "Substrate water content", unit: "%", step: "0.1", min: 0, max: 100, group: "substrate", sensor: true },
-  { id: "substrateEc", label: "Substrate EC", unit: "mS/cm", step: "0.01", min: 0, max: 30, group: "substrate", sensor: true },
-  { id: "dryback", label: "Dryback", unit: "%", step: "0.1", min: 0, max: 100, group: "substrate", sensor: true },
+  { id: "tempF", label: "Temperature", unit: "°F", places: 2, min: 40, max: 120, group: "environment" },
+  { id: "rh", label: "Relative humidity", unit: "%", places: 2, min: 0, max: 100, group: "environment" },
+  { id: "ppfd", label: "PPFD", unit: "µmol/m²/s", places: 1, min: 0, max: 3000, group: "environment" },
+  { id: "co2", label: "CO₂", unit: "ppm", places: 1, min: 0, max: 5000, group: "environment", sensor: true },
+  { id: "feedEc", label: "Feed EC", unit: "mS/cm", places: 3, min: 0, max: 20, group: "irrigation" },
+  { id: "feedPh", label: "Feed pH", places: 3, min: 0, max: 14, group: "irrigation" },
+  { id: "shotMin", label: "Shot duration", unit: "min", places: 2, min: 0, max: 120, group: "irrigation" },
+  { id: "shotsPerDay", label: "Shots per day", places: 0, min: 0, max: 60, group: "irrigation" },
+  { id: "runoffEc", label: "Runoff EC", unit: "mS/cm", places: 3, min: 0, max: 30, group: "runoff" },
+  { id: "runoffPh", label: "Runoff pH", places: 3, min: 0, max: 14, group: "runoff" },
+  { id: "runoffMl", label: "Daily runoff", unit: "mL per plant", places: 1, min: 0, max: 50000, group: "runoff" },
+  { id: "substrateWc", label: "Substrate water content", unit: "%", places: 2, min: 0, max: 100, group: "substrate", sensor: true },
+  { id: "substrateEc", label: "Substrate EC", unit: "mS/cm", places: 3, min: 0, max: 30, group: "substrate", sensor: true },
+  { id: "dryback", label: "Dryback", unit: "%", places: 2, min: 0, max: 100, group: "substrate", sensor: true },
 ] as const;
 
 export const GROUPS: Record<FieldDef["group"], string> = {

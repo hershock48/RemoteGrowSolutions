@@ -31,5 +31,19 @@ export function videoType(file: { type: string; name: string }): string | null {
   return end === "m4v" ? "video/mp4" : null;
 }
 
+/**
+ * Whether the first bytes of a file are a video's. An MP4 or MOV opens with a
+ * box whose name sits at byte 4 (ftyp on anything a phone records; moov, mdat,
+ * wide, free, skip or pnot on older QuickTime files); a WebM opens with the
+ * Matroska mark. A text file renamed .mp4, or an empty one, is neither: it
+ * attached and ticked the canopy line, then would not play.
+ */
+export function looksLikeVideo(head: Uint8Array): boolean {
+  if (head.length >= 4 && head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) return true;
+  if (head.length < 8) return false;
+  const box = String.fromCharCode(head[4], head[5], head[6], head[7]);
+  return ["ftyp", "moov", "mdat", "wide", "free", "skip", "pnot"].includes(box);
+}
+
 export const videoPrefix = (slug: string, roomId: string, day: string) => `${slug}/${roomId}/${day}-video`;
 export const videoPath = (slug: string, roomId: string, day: string, ext: string) => `${videoPrefix(slug, roomId, day)}.${ext}`;

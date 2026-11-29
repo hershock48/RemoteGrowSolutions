@@ -102,8 +102,12 @@ export function sameAs(copy: Fields, form: Fields): boolean {
  * `here` is the address the form is drawn at. A page that says done speaks
  * for the send that brought the person there, not for a send made from that
  * same page which then failed: the address still says saved= from before.
+ *
+ * `offerUnsent` offers a copy that was typed and never sent as well, for a
+ * form where a tap away loses real work (the day's entry). It is offered,
+ * never put back on its own.
  */
-export function plan({ copy, form, refused, done, here }: { copy: Copy | null; form: Fields; refused: boolean; done: boolean; here?: string }): Plan {
+export function plan({ copy, form, refused, done, here, offerUnsent = false }: { copy: Copy | null; form: Fields; refused: boolean; done: boolean; here?: string; offerUnsent?: boolean }): Plan {
   const sentFromHere = !!copy?.sent && copy.from !== undefined && copy.from === here;
   if (done && !sentFromHere) return "clear";
   if (!copy) return "none";
@@ -112,7 +116,7 @@ export function plan({ copy, form, refused, done, here }: { copy: Copy | null; f
   if (sameAs(copy.fields, form)) return copy.sent && !refused ? "clear" : "none";
   // Only a copy that was sent can be the one refused. A page holds several
   // forms, and err= names one of them.
-  if (!copy.sent) return "none";
+  if (!copy.sent) return offerUnsent ? "offer" : "none";
   return refused ? "restore" : "offer";
 }
 
