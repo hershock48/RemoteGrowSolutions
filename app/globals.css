@@ -157,6 +157,16 @@ textarea.field {
   }
 }
 
+/* components/NavProgress: grows quickly, then slows, and never reaches the
+   end on its own. With reduced motion the rule above makes it a still line. */
+.nav-progress {
+  animation: nav-progress 8s cubic-bezier(0.1, 0.7, 0.2, 1) forwards;
+}
+@keyframes nav-progress {
+  from { transform: scaleX(0.08); }
+  to { transform: scaleX(0.85); }
+}
+
 /* The studio credit plate: ground chosen with glaze/scripts/plate.mjs "#060403". */
 .gw-plate {
   --gw-above: #060403;
