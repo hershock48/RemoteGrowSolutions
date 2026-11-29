@@ -460,7 +460,8 @@ export default async function RunPage({ params, searchParams }: { params: Params
                       </span>
                     </summary>
                     <div className="mt-3">
-                      <EntryLog checkins={w.rows.map((r) => r.c)} timezone={facility.timezone} limit={w.rows.length} editBase={`${base}/checkin?room=${room.id}`} />
+                      {/* Judged by the targets the charts and the week counts use: the run's own when it kept them. */}
+                      <EntryLog checkins={w.rows.map((r) => r.c)} timezone={facility.timezone} limit={w.rows.length} editBase={`${base}/checkin?room=${room.id}`} targets={judged.targets} />
                     </div>
                   </details>
                 );
