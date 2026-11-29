@@ -85,6 +85,83 @@ export function fmtWhen(ms: number, timeZone: string): string {
   }
 }
 
+/* ------------------------- dates and times in words -------------------------
+ * One format for each kind of date the app prints, so a date reads the same
+ * on every screen and a time is always in a named zone, never the server's
+ * (the hosting runs in UTC).
+ *
+ *   fmtDayName("2026-11-28")                         "Sat Nov 28"
+ *   fmtShortDate("2026-11-28")                       "Nov 28"
+ *   fmtStamp(ms, facility.timezone)                  "Nov 28, 2:14 PM"
+ *   fmtStamp(ms, SITE.timezone, facility.timezone)   "Nov 28, 2:14 PM EST" when the two clocks differ
+ *   daysAgo("2026-11-17", today)                     "11 days ago"
+ *
+ * Days are "YYYY-MM-DD" in the facility's zone (todayIn). Pass `today` and a
+ * day in another year carries its year: "Nov 28, 2025". To print the day of
+ * a moment, take its day first: fmtShortDate(todayIn(tz, new Date(ms)), today).
+ * fmtDay and fmtWhen above stay as they are for the screens that use them.
+ */
+
+const yearNote = (day: string, today?: string) => (today && isISODate(today) && today.slice(0, 4) !== day.slice(0, 4) ? `, ${day.slice(0, 4)}` : "");
+
+/** "Sat Nov 28". With `today` in another year: "Fri Nov 28, 2025". */
+export function fmtDayName(day: string, today?: string): string {
+  if (!isISODate(day)) return day;
+  return `${weekdayShort(day)} ${fmtDay(day)}${yearNote(day, today)}`;
+}
+
+/** "Nov 28". With `today` in another year: "Nov 28, 2025". */
+export function fmtShortDate(day: string, today?: string): string {
+  if (!isISODate(day)) return day;
+  return `${fmtDay(day)}${yearNote(day, today)}`;
+}
+
+// ICU puts a narrow no-break space before AM and PM, and older copies a plain
+// one. One fixed no-break space keeps "2:14 PM" together on every server and
+// every browser, so a stamp drawn on both never differs.
+const tidy = (s: string) => s.replace(/[   ](AM|PM)/g, " $1");
+
+const wallClock = (ms: number, timeZone: string) =>
+  new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(ms);
+
+/**
+ * A moment on the clock of `timeZone`, with no seconds: "Nov 28, 2:14 PM".
+ * A moment in another year than `now` carries its year. With `home` (the
+ * facility's own zone), the zone is named whenever the two clocks read
+ * differently at that moment, "Nov 28, 2:14 PM EST", so a time is never
+ * read as local when it is not.
+ */
+export function fmtStamp(ms: number, timeZone: string, home?: string, now: number = Date.now()): string {
+  let out: string;
+  try {
+    const year = (t: number) => new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric" }).format(t);
+    const opts: Intl.DateTimeFormatOptions = { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
+    if (year(ms) !== year(now)) opts.year = "numeric";
+    out = new Date(ms).toLocaleString("en-US", opts);
+  } catch {
+    return `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  }
+  try {
+    if (home && home !== timeZone && wallClock(ms, home) !== wallClock(ms, timeZone)) {
+      const zone = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "short" }).formatToParts(ms).find((p) => p.type === "timeZoneName")?.value;
+      if (zone) out += ` ${zone}`;
+    }
+  } catch {
+    /* a home zone the clock does not know only loses the label */
+  }
+  return tidy(out);
+}
+
+/** How long ago a day was, in calendar days: "today", "yesterday", "11 days ago", "tomorrow", "in 3 days". */
+export function daysAgo(day: string, today: string): string {
+  if (!isISODate(day) || !isISODate(today)) return "";
+  const n = diffDays(day, today);
+  if (n === 0) return "today";
+  if (n === 1) return "yesterday";
+  if (n === -1) return "tomorrow";
+  return n > 0 ? `${n} days ago` : `in ${-n} days`;
+}
+
 /** Flower day for a date: the flip date is day 1. Null before the flip. */
 export function flowerDay(flipDate: string, day: string): number | null {
   const n = diffDays(flipDate, day) + 1;
