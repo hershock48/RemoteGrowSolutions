@@ -4,8 +4,9 @@ import { redirect } from "next/navigation";
 import { adminMatches, clearCookies, facilityMatches, setAdminCookie, setClientCookie } from "@/lib/auth";
 import { emailLooksReal, q, safePath, str } from "@/lib/forms";
 import { clientKey, limiter } from "@/lib/ratelimit";
+import { adminAttempt, ADMIN_LIMITS, facilityPath, GROWER_LIMITS, minutes, opened, signInGrower } from "@/lib/signin";
 import { newId, store } from "@/lib/store";
-import type { Inquiry } from "@/lib/types";
+import type { Facility, Inquiry } from "@/lib/types";
 
 /**
  * The public side's server actions: the inquiry form and the two doors.
@@ -16,18 +17,31 @@ import type { Inquiry } from "@/lib/types";
  * button. Validation here is the real validation; the browser's is a hint.
  */
 
-const logins = limiter("login", { windowMs: 10 * 60 * 1000, max: 5 });
-/**
- * Wrong guesses at the consultant door from EVERYONE together. The limit above
- * is per address, and a guesser with many addresses gets five tries from each.
- * This one does not care where a guess came from. Thirty an hour is far more
- * than a person mistyping and makes a sweep of a short passcode take weeks
- * per server process instead of minutes. The cost is that someone hammering
- * the door can hold it shut for the consultant too, for up to an hour; that
- * is the trade the MI Gas admin page already makes. Held in memory like the
- * other, so it slows a guesser and does not stop one: a long passcode does.
- */
-const adminDoor = limiter("admin-door", { windowMs: 60 * 60 * 1000, max: 30 });
+/** Wrong tries at the grower door: per address, per address and facility, and per facility from everyone (lib/signin.ts GROWER_LIMITS). */
+const growerTries = {
+  address: limiter("login-address", GROWER_LIMITS.address),
+  pair: limiter("login-facility", GROWER_LIMITS.pair),
+  door: limiter("facility-door", GROWER_LIMITS.door),
+};
+const adminTries = {
+  /** Wrong tries at the consultant door from one address, counted apart from the growers'. */
+  address: limiter("admin-login", ADMIN_LIMITS.address),
+  /**
+   * Wrong guesses at the consultant door from EVERYONE together. The limit
+   * above is per address, and a guesser with many addresses gets five tries
+   * from each. This one does not care where a guess came from. Thirty an hour
+   * is far more than a person mistyping and makes a sweep of a short passcode
+   * take weeks per server process instead of minutes. The cost is that
+   * someone hammering the door can hold it shut for the consultant too, for
+   * up to an hour; that is the trade the MI Gas admin page already makes.
+   * Held in memory like the other, so it slows a guesser and does not stop
+   * one: a long passcode does. Each facility's door has the same count of
+   * its own (lib/signin.ts).
+   */
+  door: limiter("admin-door", ADMIN_LIMITS.door),
+};
+/** No passcode opens it. A name that means no facility is checked against it, so that answer takes as long as a real one. */
+const NOBODY = { passcodeSalt: "rgs-nobody", passcodeHash: "v2$none" } as Facility;
 /** The one unauthenticated write on the site. Ten an hour from one address is a person; more is a loop. */
 const inquiries = limiter("inquiry", { windowMs: 60 * 60 * 1000, max: 10 });
 
@@ -61,32 +75,36 @@ export async function submitInquiry(fd: FormData): Promise<void> {
   redirect(`/${q({ sent: "1" })}#inquiry`);
 }
 
+/**
+ * The grower door. The name box takes the facility's sign-in name or its name
+ * as the app shows it (lib/signin.ts facilitiesNamed); every wrong pair is one
+ * wrong try, and the answer never says which half was wrong. A sign-in lands
+ * on `next` when it is a page of that facility, so somebody sent here from a
+ * page or a form goes back to it.
+ */
 export async function clientLogin(fd: FormData): Promise<void> {
-  const slug = str(fd, "slug", 40).toLowerCase();
+  const typed = str(fd, "slug", 120);
   const passcode = str(fd, "passcode", 200);
-  const key = await clientKey();
-  if (!logins.allowed(key)) redirect(`/login${q({ slug, err: "slow" })}`);
-  const f = slug ? await store.facilityBySlug(slug) : null;
-  if (!f || !passcode || !facilityMatches(f, passcode)) {
-    logins.fail(key);
-    redirect(`/login${q({ slug, err: "no" })}`);
-  }
-  logins.clear(key);
+  const next = str(fd, "next", 400);
+  const look = { bySlug: (s: string) => store.facilityBySlug(s), all: () => store.listFacilities() };
+  const tried = await signInGrower(growerTries, await clientKey(), typed, look, (named) => {
+    if (!passcode) return null;
+    if (!named.exact && !named.loose.length) facilityMatches(NOBODY, passcode);
+    return opened(named, (f) => facilityMatches(f, passcode));
+  });
+  if ("slow" in tried) redirect(`/login${q({ slug: typed, next, err: "slow", wait: String(minutes(tried.slow)) })}`);
+  if ("left" in tried) redirect(`/login${q({ slug: typed, next, err: "no", left: String(tried.left), wait: tried.wait ? String(minutes(tried.wait)) : undefined })}`);
+  const f = tried.ok;
   await setClientCookie(f);
-  redirect(`/f/${f.slug}`);
+  redirect(facilityPath(next, f.slug) ? next : `/f/${f.slug}`);
 }
 
 export async function adminLogin(fd: FormData): Promise<void> {
   const passcode = str(fd, "passcode", 200);
-  const next = str(fd, "next", 200);
-  const key = await clientKey();
-  if (!logins.allowed(key) || !adminDoor.allowed("all")) redirect(`/admin/login${q({ err: "slow", next })}`);
-  if (!passcode || !adminMatches(passcode)) {
-    logins.fail(key);
-    adminDoor.fail("all");
-    redirect(`/admin/login${q({ err: "no", next })}`);
-  }
-  logins.clear(key);
+  const next = str(fd, "next", 400);
+  const tried = adminAttempt(adminTries, await clientKey(), () => !!passcode && adminMatches(passcode));
+  if ("slow" in tried) redirect(`/admin/login${q({ err: "slow", next, wait: String(minutes(tried.slow)) })}`);
+  if ("left" in tried) redirect(`/admin/login${q({ err: "no", next, left: String(tried.left), wait: tried.wait ? String(minutes(tried.wait)) : undefined })}`);
   await setAdminCookie();
   redirect(safePath(next, "/admin"));
 }

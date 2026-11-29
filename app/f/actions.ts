@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { hashPasscode, isAdmin, newSalt, PASSCODE_MIN, viewerFor, type Viewer } from "@/lib/auth";
+import { doorFor, hashPasscode, isAdmin, newSalt, PASSCODE_MIN, viewerFor, type Viewer } from "@/lib/auth";
 import { addDays, isISODate, todayIn, weekStart } from "@/lib/dates";
 import { int, num, q, safePath, SLUG, slugify, str } from "@/lib/forms";
 import { irrigation } from "@/lib/irrigation";
@@ -33,7 +33,8 @@ async function gate(slug: string): Promise<{ facility: Facility; viewer: Viewer;
   const facility = await store.facilityBySlug(slug.toLowerCase());
   if (!facility) redirect("/login");
   const viewer = await viewerFor(facility);
-  if (!viewer) redirect(`/login?slug=${encodeURIComponent(facility.slug)}`);
+  // Signed out mid-form: to the door, then back to the form, where KeepTyped offers what was typed.
+  if (!viewer) redirect(await doorFor(facility.slug));
   return { facility, viewer, today: todayIn(facility.timezone) };
 }
 

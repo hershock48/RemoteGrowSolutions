@@ -31,6 +31,10 @@ const KEYLEN = 32;
  * in lib/auth.ts), so the cookie for a passcode cannot be computed from
  * outside, and the only way to try a passcode is the sign-in page, which
  * counts. "v2" in the key string keeps every v1 cookie from matching.
+ *
+ * Since 2026-11-28 a new sign-in gets the cookie lib/session.ts writes, which
+ * also carries the time it was issued. This value is only recognised, until
+ * OLD_COOKIES_UNTIL, for a consultant signed in before that.
  */
 export function adminCookieValue(passcode: string, key: string): string {
   return createHmac("sha256", `rgs-admin-v2:${key}`).update(passcode).digest("hex");

@@ -2,7 +2,7 @@ import "server-only";
 
 import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
-import { isAdmin, viewerFor, type Viewer } from "./auth";
+import { doorFor, isAdmin, viewerFor, type Viewer } from "./auth";
 import { store } from "./store";
 import { addDays, todayIn, weekStart } from "./dates";
 import { planOf, type Plan } from "./plan";
@@ -16,15 +16,15 @@ import type { CalEvent, Checkin, Cycle, Facility, Room } from "./types";
 
 export type Access = { facility: Facility; viewer: Viewer; today: string };
 
-/** Load the facility and decide who is looking, or send them to the right door. */
+/** Load the facility and decide who is looking, or send them to the right door and, after it, back here. */
 export async function requireFacility(slug: string): Promise<Access> {
   const facility = await store.facilityBySlug(slug.toLowerCase());
   if (!facility) {
     if (await isAdmin()) notFound();
-    redirect(`/login?slug=${encodeURIComponent(slug)}`);
+    redirect(await doorFor(slug));
   }
   const viewer = await viewerFor(facility);
-  if (!viewer) redirect(`/login?slug=${encodeURIComponent(facility.slug)}`);
+  if (!viewer) redirect(await doorFor(facility.slug));
   return { facility, viewer, today: todayIn(facility.timezone) };
 }
 
