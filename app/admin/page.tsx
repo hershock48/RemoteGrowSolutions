@@ -7,14 +7,15 @@ import ConsultantHeader from "@/components/ConsultantHeader";
 import Notice from "@/components/Notice";
 import StatusMark from "@/components/StatusMark";
 import SubmitButton from "@/components/SubmitButton";
-import { byNeed, callLine, cardTone, lastEntryLine, mailHref, plural, reportLine, roomLines, telHref } from "@/lib/consultant";
+import { byNeed, callLine, cardTone, lastEntryLine, mailHref, plural, reportLine, roomLines, telHref, unjudgedLines } from "@/lib/consultant";
 import { DEMO_PASSCODE, DEMO_SLUG, isDemoFacility } from "@/lib/demo";
 import { loadBoards, requireAdmin } from "@/lib/load";
+import { nowOf, runEntries } from "@/lib/now";
 import { store } from "@/lib/store";
 import { addDays, fmtStamp, todayIn, weekStart } from "@/lib/dates";
 import { quote, usd } from "@/lib/pricing";
 import { levelOf, SITE } from "@/lib/site";
-import type { Inquiry } from "@/lib/types";
+import type { Inquiry, Room } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Consultant", robots: { index: false, follow: false } };
 // The build has no passcode set, so the gate short-circuits before it reads a
@@ -92,7 +93,10 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
             // Green only when a running flower room is in range: an empty or idle
             // facility, or one whose runs have nothing due yet, is never green.
             const mark = cardTone(d.summary, running, flower);
-            const { lines, rest } = roomLines(d.rooms, d.flags);
+            // Every room behind the counts: its worst flag, or why its readings
+            // cannot be judged ("Old reading", "Partial data"), as lib/rules.ts roomState decides.
+            const nowFor = (r: Room) => nowOf(runEntries(r, d.activeCycle.get(r.id), d.recent.get(r.id) ?? []), today);
+            const { lines, rest } = roomLines(d.rooms, d.flags, 3, unjudgedLines(d.rooms, d.states, nowFor, today));
             // The flower rooms the three counts leave out, by name when there is one.
             const named = (rooms: { name: string }[], what: string) => (rooms.length === 0 ? "" : rooms.length === 1 ? `${what} ${rooms[0].name}.` : `${what} ${rooms.length} flower rooms.`);
             const uncounted = [named(d.idle, "No run in"), named(d.waiting, "Nothing due yet in")].filter(Boolean).join(" ");

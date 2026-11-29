@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
-import { byNeed, callLine, cardTone, countFrom, lastEntryLine, mailHref, platformFrom, plural, reportLine, roomLines, telHref, theyWrote, weekRange } from "../consultant";
+import { byNeed, callLine, cardTone, countFrom, lastEntryLine, mailHref, platformFrom, plural, reportLine, roomLines, telHref, theyWrote, unjudgedLines, weekRange } from "../consultant";
+import { nowOf } from "../now";
+import type { RoomState } from "../rules";
 import { forgetPasscode, heldPasscode, holdPasscode, makePasscode } from "../handover";
 import { DEMO_NAME_TAKEN, FACILITY_TABLES, isDemoFacility, removeDemo, seedDemo } from "../demo";
 import { todayIn } from "../dates";
@@ -80,6 +82,41 @@ test("cards: the mark is never on target when nothing is running", () => {
   assert.deepEqual(cardTone(sum(0, 0, 0), false, true), { tone: "none", label: "No run on" });
   assert.deepEqual(cardTone(sum(0, 0, 0), false), { tone: "none", label: "No flower rooms yet" });
   assert.deepEqual(cardTone(sum(0, 0, 0), true, true), { tone: "none", label: "Nothing due yet" });
+});
+
+test("cards: a room whose readings are too old or missing is named, after the flagged ones", () => {
+  const rooms = [room("r1", "Flower 01"), room("r2", "Flower 02"), room("r3", "Flower 03"), room("v", "Veg", "veg")];
+  const states = new Map<string, RoomState>([
+    ["r1", { tone: "stale", word: "Old reading" }],
+    ["r2", { tone: "stale", word: "Partial data" }],
+    ["r3", { tone: "warn", word: "Out of range" }],
+    ["v", { tone: "stale", word: "Old reading" }],
+  ]);
+  const entry = (day: string, extra: Partial<Checkin>) => ({ id: `k${day}`, day, at: 1, ...extra }) as Checkin;
+  // Today is Saturday, so Friday was the last day an entry was due.
+  const today = "2026-11-28";
+  const byRoom: Record<string, Checkin[]> = {
+    r1: [entry("2026-11-27", { tempF: 78, feedEc: 2.4 }), entry("2026-11-24", { runoffEc: 3.1 })],
+    r2: [entry("2026-11-27", { tempF: 78, runoffEc: 3.1 })],
+  };
+  const lines = unjudgedLines(rooms, states, (r) => nowOf(byRoom[r.id] ?? [], today), today);
+  assert.deepEqual(
+    lines.map((l) => [l.roomName, l.tone, l.code, l.text]),
+    [
+      ["Flower 01", "stale", "old-reading", "Old reading. The runoff reading is from Tue Nov 24, 4 days ago."],
+      ["Flower 02", "stale", "partial-data", "Partial data. No feed reading in the week up to the latest entry, Fri Nov 27."],
+    ]
+  );
+  const flags = [flag("r3", "Flower 03", "attention", "temp", "Temperature 86°F against 76 to 82."), flag("r1", "Flower 01", "attention", "rh", "RH 80% against 65 to 75.")];
+  // A flagged room keeps its flag's line; the stale ones follow the flagged ones.
+  assert.deepEqual(
+    roomLines(rooms, flags, 3, lines).lines.map((l) => [l.roomName, l.code]),
+    [
+      ["Flower 01", "rh"],
+      ["Flower 03", "temp"],
+      ["Flower 02", "partial-data"],
+    ]
+  );
 });
 
 test("cards: plural words, the last entry, the last call", () => {

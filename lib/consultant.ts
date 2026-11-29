@@ -1,6 +1,6 @@
 import { addDays, daysAgo, fmtDay, fmtDayName, weekStart } from "./dates";
-import { isCurrent } from "./now";
-import { SEVERITY_RANK, type Flag, type Summary } from "./rules";
+import { isCurrent, type Now } from "./now";
+import { SEVERITY_RANK, type Flag, type RoomState, type Summary } from "./rules";
 import { LIVE_PLATFORMS } from "./site";
 import type { CallNote, Checkin, Report, Room } from "./types";
 
@@ -40,16 +40,17 @@ export function cardTone(summary: Summary, running: boolean, flower = running): 
   return { tone: "none", label: "Nothing due yet" };
 }
 
-export type RoomLine = { roomId: string; roomName: string; tone: "miss" | "warn"; code: string; text: string; more: number };
+export type RoomLine = { roomId: string; roomName: string; tone: "miss" | "warn" | "stale"; code: string; text: string; more: number };
 
 /**
  * One line per flower room that needs the consultant: its worst flag as the
  * rules wrote it, and how many more it has. Missing rooms first, then rooms
- * out of range, each by name. Only flower rooms and only missing or
+ * out of range, then rooms whose readings cannot be judged (`unjudged`, from
+ * unjudgedLines), each by name. Only flower rooms and only missing or
  * attention flags, so the lines name exactly the rooms the counts count.
  * Past `max` the rest is a number.
  */
-export function roomLines(rooms: Room[], flags: Flag[], max = 3): { lines: RoomLine[]; rest: number } {
+export function roomLines(rooms: Room[], flags: Flag[], max = 3, unjudged: RoomLine[] = []): { lines: RoomLine[]; rest: number } {
   const flower = new Map(rooms.filter((r) => r.kind === "flower" && !r.archivedAt).map((r) => [r.id, r]));
   const byRoom = new Map<string, Flag[]>();
   for (const f of flags) {
@@ -61,8 +62,51 @@ export function roomLines(rooms: Room[], flags: Flag[], max = 3): { lines: RoomL
     const worst = [...fs].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity])[0];
     return { roomId, roomName: flower.get(roomId)!.name, tone: worst.severity === "missing" ? "miss" : "warn", code: worst.code, text: worst.text, more: fs.length - 1 };
   });
-  all.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "miss" ? -1 : 1) || byName(a.roomName, b.roomName));
+  // A room a flag already names keeps that line: the flag says more.
+  const named = new Set(all.map((l) => l.roomId));
+  for (const l of unjudged) if (flower.has(l.roomId) && !named.has(l.roomId)) all.push(l);
+  const rank = { miss: 0, warn: 1, stale: 2 } as const;
+  all.sort((a, b) => rank[a.tone] - rank[b.tone] || byName(a.roomName, b.roomName));
   return { lines: all.slice(0, max), rest: Math.max(0, all.length - max) };
+}
+
+/** The readings Home draws a mark for, by the mark's name (lib/rules.ts MARK_GROUPS). */
+const MARKED = [
+  ["tempF", "environment"],
+  ["feedEc", "feed"],
+  ["runoffEc", "runoff"],
+] as const;
+
+const and = (words: string[]) => (words.length < 3 ? words.join(" and ") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
+
+/**
+ * A line for each running flower room that no flag names but whose readings
+ * cannot be judged, as lib/rules.ts roomState words it: "Old reading" (a
+ * reading Home draws a mark for is older than the last day an entry was due)
+ * or "Partial data" (one of them has no reading in the week up to the run's
+ * latest entry). Such a room counts under Attention, so the card names it.
+ * `nowFor` is lib/now.ts nowOf on the room's run entries.
+ */
+export function unjudgedLines(rooms: Room[], states: Map<string, RoomState>, nowFor: (room: Room) => Now, today: string): RoomLine[] {
+  const out: RoomLine[] = [];
+  for (const room of rooms) {
+    const state = states.get(room.id);
+    if (room.kind !== "flower" || room.archivedAt || state?.tone !== "stale") continue;
+    const now = nowFor(room);
+    // The sheet photo stands for the runoff when it is newer, as roomState counts it.
+    const read = (k: (typeof MARKED)[number][0]) => (k === "runoffEc" && now.sheet && !now.runoffEc?.current ? now.sheet : now[k]);
+    const old = MARKED.filter(([k]) => read(k) && !read(k)!.current);
+    const none = MARKED.filter(([k]) => !read(k));
+    let text = `${state.word}.`;
+    if (state.word === "Old reading" && old.length) {
+      const day = old.map(([k]) => read(k)!.day).sort()[0];
+      text = `Old reading. The ${and(old.map(([, w]) => w))} reading${old.length === 1 ? " is" : "s are"} from ${fmtDayName(day, today)}, ${daysAgo(day, today)}.`;
+    } else if (none.length && now.day) {
+      text = `Partial data. No ${and(none.map(([, w]) => w))} reading in the week up to the latest entry, ${fmtDayName(now.day, today)}.`;
+    }
+    out.push({ roomId: room.id, roomName: room.name, tone: "stale", code: state.word === "Old reading" ? "old-reading" : "partial-data", text, more: 0 });
+  }
+  return out;
 }
 
 /** "1 flower room", "4 flower rooms". */
