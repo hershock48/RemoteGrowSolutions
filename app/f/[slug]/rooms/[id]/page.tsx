@@ -9,6 +9,10 @@ import Gauge from "@/components/Gauge";
 import RoomVisual from "@/components/RoomVisual";
 import ScheduleView from "@/components/ScheduleView";
 import SeriesCharts from "@/components/SeriesCharts";
+import ExportField from "@/components/ExportField";
+import KeepTyped from "@/components/KeepTyped";
+import OnceToken from "@/components/OnceToken";
+import SubmitButton from "@/components/SubmitButton";
 import { TodayList, WeekGrid } from "@/components/TaskList";
 import Notice from "@/components/Notice";
 import { deleteEvent, endCycle, saveEvent, startCycle, toggleEvent, uploadSeries } from "@/app/f/actions";
@@ -20,7 +24,7 @@ import { addDays, diffDays, flowerDay, fmtDay, fmtDayName, fmtWhen, isISODate, m
 import { nowOf } from "@/lib/now";
 import { evaluateRoom } from "@/lib/rules";
 import { buildSchedule, isLit, parseHHMM } from "@/lib/schedule";
-import { ecSeries, rhSeries, runoffSeries, runReadings, tempSeries } from "@/lib/series";
+import { drybackSeries, ecSeries, exportsForRoom, exportsOfRun, lastRunOfStrain, MIN_SPAN, rhSeries, runoffSeries, runReadings, tempSeries } from "@/lib/series";
 import { tally, URGENT_LINE } from "@/lib/tasks";
 import { vpdKpa } from "@/lib/vpd";
 import type { Series } from "@/lib/chart";
@@ -45,36 +49,43 @@ const MESSAGES: Record<string, string> = {
   checkin: "Saved. The checklist below has been updated.",
   cleared: "Everything was cleared, so that day has no entry now.",
   export: "Export added. It is drawn above, under irrigation or environment.",
+  "export-removed": "Export removed.",
   "1": "Saved.",
 };
 const ERRORS: Record<string, string> = {
   "export-size": "That file is over 3 MB. Export a shorter date range and upload again.",
+  "paste-size": "That is more than the box takes. Upload the export as a file, or paste fewer rows.",
   "export-empty": "Choose a file or paste the rows first.",
   "export-read": "No time column and no reading columns were found in that export. It needs a header row with a time or date column.",
+  "export-rows": "That export has no rows to draw. It needs a header row and at least two rows of readings.",
+  "export-cols": "None of the columns look like water content, EC, temperature, humidity, VPD or CO₂. Those are read by their header.",
+  "export-time": "The time column could not be read. It needs a date and a time on every row.",
   date: "Pick a date from 2000 to 2099.",
   title: "Give the item a name.",
 };
 
 // A message is shown beside the thing it is about, because the page is long
 // and every action lands back on its own section.
-const WHERE: Record<string, "tasks" | "graphs" | "scheduled"> = { checkin: "tasks", cleared: "tasks", export: "graphs", "export-size": "graphs", "export-empty": "graphs", "export-read": "graphs", date: "tasks", title: "tasks", event: "scheduled" };
+const WHERE: Record<string, "tasks" | "graphs" | "scheduled"> = { checkin: "tasks", cleared: "tasks", export: "graphs", "export-removed": "graphs", "export-size": "graphs", "paste-size": "graphs", "export-empty": "graphs", "export-read": "graphs", "export-rows": "graphs", "export-cols": "graphs", "export-time": "graphs", date: "tasks", title: "tasks", event: "scheduled" };
 
 const phaseLine = (p?: Phase) => (p ? `${p.start}, ${p.shots} shot${p.shots === 1 ? "" : "s"} of ${p.shotMin} min${p.shots > 1 ? `, ${p.everyMin} min apart` : ""}` : "Not set");
 
-export default async function RoomPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ saved?: string; err?: string; day?: string; item?: string }> }) {
+export default async function RoomPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ saved?: string; err?: string; day?: string; item?: string; sensor?: string | string[] }> }) {
   const { slug, id } = await params;
   const sp = await searchParams;
   const { facility, viewer, today } = await requireFacility(slug);
   const room = await store.room(id);
   if (!room || room.facilityId !== facility.id) notFound();
-  const [cycle, checkins, cycles, open, upcoming, uploaded, board] = await Promise.all([
+  const [cycle, checkins, cycles, open, upcoming, spans, board, withEntries, rooms] = await Promise.all([
     store.activeCycle(room.id),
     store.checkinsForRoom(room.id, 200),
     store.cycles(facility.id),
     store.openEventsBefore(facility.id, addDays(today, 1)),
     store.eventsForRoom(room.id, facility.id, addDays(today, -90)),
-    store.seriesForRoom(room.id, 6),
+    store.seriesSpans(room.id, 40),
     loadBoard(facility.id, today),
+    store.runsWithEntries(facility.id),
+    store.rooms(facility.id),
   ]);
   const rb = board?.rooms.find((r) => r.room.id === room.id) ?? null;
   const flags = evaluateRoom({ room, cycle, checkins, events: open, today }).filter((f) => f.severity !== "info");
@@ -88,6 +99,15 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
   // room between runs still shows what happened.
   const charted = cycle ?? past[0] ?? null;
   const rs = charted ? runReadings(checkins, charted) : [];
+  // Sensor exports: those with readings in the charted run, drawn on its
+  // flower days, and those in no run of this room, drawn by date. An export
+  // from an earlier run is drawn on that run's page.
+  const shown = exportsForRoom(spans, cycles.filter((c) => c.roomId === room.id), charted, today);
+  const uploaded = await store.seriesByIds(shown.map((s) => s.id));
+  const inRun = new Set(charted ? exportsOfRun(shown, charted, today).map((s) => s.id) : []);
+  const chartedEnd = charted?.status === "harvested" && charted.harvestedOn ? charted.harvestedOn : today;
+  // Compare draws runs of live flower rooms only, so an archived room offers no link.
+  const lastOfStrain = charted && room.kind === "flower" && !room.archivedAt ? lastRunOfStrain(charted, cycles, withEntries, rooms) : null;
   // The same run, newest first, for the videos, the sheet photos and "all entries".
   const runEntries = rs.map((r) => r.c).sort((a, b) => b.day.localeCompare(a.day) || b.at - a.at);
   const sheets = runEntries.filter((c) => c.sheetUrl);
@@ -108,10 +128,11 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
       slot: "primary",
       band: t.vpd,
       dots: true,
+      minSpan: MIN_SPAN.vpd,
       points: rs.filter((r) => r.c.tempF !== undefined && r.c.rh !== undefined).map((r) => ({ x: r.day, y: vpdKpa(r.c.tempF, r.c.rh) ?? 0 })),
     },
   ];
-  const co2: Series[] = [{ name: "CO₂ ppm", slot: "fourth", band: t.co2, dots: true, points: rs.filter((r) => r.c.co2 !== undefined).map((r) => ({ x: r.day, y: r.c.co2! })) }];
+  const co2: Series[] = [{ name: "CO₂ ppm", slot: "fourth", band: t.co2, dots: true, minSpan: MIN_SPAN.co2, points: rs.filter((r) => r.c.co2 !== undefined).map((r) => ({ x: r.day, y: r.c.co2! })) }];
   const now = nowOf(checkins);
   const weeks = Math.max(1, Math.ceil(room.flowerDays / 7));
   const week = day ? Math.min(weeks, Math.ceil(day / 7)) : 0;
@@ -140,8 +161,8 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
   const added = sp.saved === "event" ? firstParam(sp.item) : undefined;
   const dated = [...items.values()].sort((a, b) => a.date.localeCompare(b.date));
   const later = dated.filter((e) => diffDays(today, e.date) > 28);
-  const { shown, rest } = laterOnRoom(later, added);
-  const scheduled: (CalEvent | "later" | "more")[] = [...dated.filter((e) => diffDays(today, e.date) <= 28), ...(later.length ? (["later"] as const) : []), ...shown, ...(rest.length ? (["more"] as const) : [])];
+  const { shown: laterShown, rest } = laterOnRoom(later, added);
+  const scheduled: (CalEvent | "later" | "more")[] = [...dated.filter((e) => diffDays(today, e.date) <= 28), ...(later.length ? (["later"] as const) : []), ...laterShown, ...(rest.length ? (["more"] as const) : [])];
   // After an Add from here: what went on the list, and for which day.
   const addedItem = added ? dated.find((e) => e.id === added) : undefined;
   const addedDay = addedItem?.date ?? firstParam(sp.day);
@@ -432,8 +453,8 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           <ScheduleView room={room} editHref={`${here}/edit#schedule`} />
         </div>
 
-        <div className="mt-6 grid gap-6 lg:grid-cols-[1.4fr_1fr]">
-          <div className="card min-w-0 p-4 sm:p-5">
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          <div className="card min-w-0 p-4 sm:p-5 lg:col-span-2">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
               <h3 className="text-lg text-bone">
                 Feed against runoff EC
@@ -442,14 +463,29 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
               <Legend series={ec} />
             </div>
             <div className="mt-3">
-              <LineChart series={ec} yLabel="mS/cm" marker={day ?? undefined} ariaLabel={`Feed and runoff EC for ${room.name} by flower day`} />
+              <LineChart series={ec} height={200} yLabel="mS/cm" marker={day ?? undefined} ariaLabel={`Feed and runoff EC for ${room.name} by flower day`} />
             </div>
+            {charted && lastOfStrain && (
+              // mt-3 keeps the link clear of the 44px hit area of "Show the numbers" above it.
+              <p className="mt-3 text-sm">
+                <Link href={`${base}/compare?run=${charted.id}&run=${lastOfStrain.id}`} className="inline-flex min-h-[24px] items-center font-semibold text-flare hover:underline">
+                  Compare with the last {lastOfStrain.genetic} run
+                </Link>
+              </p>
+            )}
           </div>
           <div className="card min-w-0 p-4 sm:p-5">
             <h3 className="text-lg text-bone">Runoff %</h3>
             <p className="text-xs text-muted">Target {t.runoffPct[0]} to {t.runoffPct[1]}</p>
             <div className="mt-2">
               <LineChart series={runoffSeries(rs, room)} width={400} height={240} ariaLabel={`Runoff percentage for ${room.name}`} />
+            </div>
+          </div>
+          <div className="card min-w-0 p-4 sm:p-5">
+            <h3 className="text-lg text-bone">Dryback %</h3>
+            <p className="text-xs text-muted">Growers enter dryback with each day&apos;s readings. The room profile has no dryback target.</p>
+            <div className="mt-2">
+              <LineChart series={drybackSeries(rs)} width={400} height={240} marker={day ?? undefined} ariaLabel={`Dryback for ${room.name} by flower day`} />
             </div>
           </div>
         </div>
@@ -525,7 +561,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           <div key={s.id} className="card mt-6 p-4 sm:p-5">
             <h3 className="text-lg text-bone">Substrate sensors</h3>
             <div className="mt-1">
-              <SeriesCharts series={s} flipDate={charted?.flipDate} slug={facility.slug} timezone={facility.timezone} />
+              <SeriesCharts series={s} flipDate={inRun.has(s.id) ? charted?.flipDate : undefined} endDay={chartedEnd} slug={facility.slug} timezone={facility.timezone} today={today} pick={sp.sensor} back={`${here}#graphs`} schedule={room.schedule} />
             </div>
           </div>
         ))}
@@ -557,7 +593,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           <div key={s.id} className="card mt-6 p-4 sm:p-5">
             <h3 className="text-lg text-bone">Environment sensors</h3>
             <div className="mt-1">
-              <SeriesCharts series={s} flipDate={charted?.flipDate} slug={facility.slug} timezone={facility.timezone} />
+              <SeriesCharts series={s} flipDate={inRun.has(s.id) ? charted?.flipDate : undefined} endDay={chartedEnd} slug={facility.slug} timezone={facility.timezone} today={today} pick={sp.sensor} back={`${here}#graphs`} schedule={room.schedule} />
             </div>
           </div>
         ))}
@@ -569,16 +605,19 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         {sp.saved && WHERE[sp.saved] === "graphs" && <Note text={MESSAGES[sp.saved]} />}
         {sp.err && WHERE[sp.err] === "graphs" && <Note text={ERRORS[sp.err]} bad />}
         <p className="mt-1 max-w-3xl text-sm text-muted">
-          Export the room from {platform || "Aroya, Growlink or TrolMaster"} as a CSV and upload it. Water content, substrate EC, temperature, RH, VPD and CO₂ columns are read by their headers and drawn above, under irrigation or environment.
+          Export the room from {platform || "Aroya, Growlink or TrolMaster"} as a CSV and upload it. Water content, substrate EC, temperature, RH, VPD and CO₂ columns are read by their headers and drawn above, under irrigation or environment. Readings from an earlier run are drawn on that run&apos;s page.
         </p>
         <form action={uploadSeries} className="mt-4 grid gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end">
+          {/* A refused paste comes back into the box (KeepTyped); a picked file cannot. */}
+          <KeepTyped id={`${facility.slug}:export:${room.id}`} done={sp.saved === "export"} />
+          <OnceToken />
           <input type="hidden" name="slug" value={facility.slug} />
           <input type="hidden" name="roomId" value={room.id} />
           <div>
             <label className="label" htmlFor="export">
               CSV export, up to 3 MB
             </label>
-            <input id="export" name="export" type="file" accept=".csv,text/csv,text/plain" className="block w-full text-sm text-muted file:mr-3 file:rounded-full file:border file:border-edge file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-bone" />
+            <ExportField id="export" name="export" className="block w-full text-sm text-muted file:mr-3 file:rounded-full file:border file:border-edge file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-bone" />
           </div>
           <div>
             <label className="label" htmlFor="paste">
@@ -586,9 +625,9 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
             </label>
             <textarea id="paste" name="paste" className="field min-h-[44px]" rows={1} placeholder="time,wc,ec" />
           </div>
-          <button type="submit" className="btn-ghost">
+          <SubmitButton className="btn-ghost" pendingText="Uploading…">
             Upload and draw
-          </button>
+          </SubmitButton>
         </form>
       </section>
 

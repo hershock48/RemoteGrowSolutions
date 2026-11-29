@@ -11,7 +11,8 @@ import { buildSchedule, parseHHMM } from "@/lib/schedule";
 import { DEFAULT_TASKS, periodFor, runoffFromZones, tickKey } from "@/lib/tasks";
 import { inCalendarYears, mergeEvent } from "@/lib/calendar";
 import { once } from "@/lib/once";
-import { colsOfKind, parseSensorCsv } from "@/lib/sensorcsv";
+import { colsOfKind, EXPORT_MAX_BYTES, parseSensorCsv, PASTE_MAX_CHARS } from "@/lib/sensorcsv";
+import { exportsForRoom, exportsOfRun } from "@/lib/series";
 import { loadDashboard } from "@/lib/load";
 import { draftReport } from "@/lib/report";
 import { dayOf } from "@/lib/rules";
@@ -610,46 +611,71 @@ export async function checkSensorKey(fd: FormData): Promise<void> {
   redirect(`${base}/profile${q({ saved: "keycheck", row: String(i) })}#sensors`);
 }
 
+/** Why an export could not be read, by the reader's own sentence, for the room page's message. */
+const READ_ERR: Record<string, string> = {
+  "That file has no rows to draw.": "export-rows",
+  "None of the columns look like water content, EC, temperature, humidity, VPD or CO₂.": "export-cols",
+  "The time column could not be read. It needs a date and a time on every row.": "export-time",
+};
+
 /** A sensor export, uploaded as a file or pasted, drawn on the room page as a graph. */
 export async function uploadSeries(fd: FormData): Promise<void> {
-  const { facility, viewer } = await gate(str(fd, "slug", 40));
+  const { facility, viewer, today } = await gate(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const room = await store.room(str(fd, "roomId", 40));
   if (!room || room.facilityId !== facility.id) redirect(base);
   const back = `${base}/rooms/${room.id}`;
   const file = fd.get("export");
-  let text = str(fd, "paste", 2_000_000);
+  // A paste over the limit is refused, not cut short: a cut export would be
+  // drawn as if it were the whole of it.
+  const pasted = fd.get("paste");
+  if (typeof pasted === "string" && pasted.length > PASTE_MAX_CHARS) redirect(`${back}${q({ err: "paste-size" })}#graphs`);
+  let text = str(fd, "paste", PASTE_MAX_CHARS);
   let label = "Pasted export";
   if (file instanceof File && file.size > 0) {
-    if (file.size > 3 * 1024 * 1024) redirect(`${back}${q({ err: "export-size" })}#graphs`);
+    if (file.size > EXPORT_MAX_BYTES) redirect(`${back}${q({ err: "export-size" })}#graphs`);
     text = await file.text();
     label = file.name.replace(/[^\w .()-]/g, "").slice(0, 80) || "Export";
   }
   if (!text.trim()) redirect(`${back}${q({ err: "export-empty" })}#graphs`);
-  const parsed = parseSensorCsv(text);
-  if (parsed.error) redirect(`${back}${q({ err: "export-read" })}#graphs`);
+  // Stamps that name a zone, or count from 1970, are read onto the facility's clock.
+  const parsed = parseSensorCsv(text, facility.timezone);
+  if (parsed.error) redirect(`${back}${q({ err: READ_ERR[parsed.error] ?? "export-read" })}#graphs`);
+  // Land where it is drawn. An export whose readings all fall in an earlier
+  // run is drawn on that run's page, not on the run the room page charts.
+  const runs = (await store.cycles(facility.id)).filter((c) => c.roomId === room.id);
+  const charted = runs.find((c) => c.status === "active") ?? runs.filter((c) => c.status === "harvested").sort((a, b) => (b.harvestedOn ?? "").localeCompare(a.harvestedOn ?? ""))[0] ?? null;
+  const span = { id: "", from: parsed.t[0], to: parsed.t[parsed.t.length - 1] };
+  const own = exportsForRoom([span], runs, charted, today).length ? null : (runs.filter((c) => exportsOfRun([span], c, today).length).sort((a, b) => b.flipDate.localeCompare(a.flipDate))[0] ?? null);
+  const landing = own ? `${back}/runs/${own.id}${q({ saved: "export" })}#sensors` : `${back}${q({ saved: "export" })}#graphs`;
+  // A second send of the same form (a double tap) lands where the first did.
+  if (!(await once(fd.get("once")))) redirect(landing);
   // One export often carries substrate and climate columns together. Each
   // kind is stored on its own, so its charts sit under the right heading and
   // the right line on the checklist ticks.
   for (const kind of ["substrate", "environment"] as const) {
     const cols = colsOfKind(parsed.cols, kind);
     if (!Object.keys(cols).length) continue;
-    await store.saveSeries({ id: newId("ser"), facilityId: facility.id, roomId: room.id, kind, label, uploadedAt: Date.now(), by: viewer, t: parsed.t, cols });
+    const units = kind === "environment" && parsed.units ? { units: parsed.units } : {};
+    await store.saveSeries({ id: newId("ser"), facilityId: facility.id, roomId: room.id, kind, label, uploadedAt: Date.now(), by: viewer, t: parsed.t, cols, rows: parsed.rows, ...units });
   }
   revalidatePath(base, "layout");
-  redirect(`${back}${q({ saved: "export" })}#graphs`);
+  redirect(landing);
 }
 
 export async function deleteSeries(fd: FormData): Promise<void> {
   const { facility } = await gate(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const s = await store.series(str(fd, "id", 40));
-  if (s && s.facilityId === facility.id) {
+  if (s && s.facilityId !== facility.id) redirect(base);
+  if (s) {
     await store.deleteSeries(s.id);
     revalidatePath(base, "layout");
-    redirect(`${base}/rooms/${s.roomId}#graphs`);
   }
-  redirect(base);
+  // Back to the page it was removed from, with a line that says so. One that
+  // is already gone (a second press) lands the same way.
+  const [path, hash] = safePath(str(fd, "back", 300), s ? `${base}/rooms/${s.roomId}#graphs` : base).split("#");
+  redirect(`${path}${path.includes("?") ? "&" : "?"}saved=export-removed${hash ? `#${hash}` : ""}`);
 }
 
 /* ------------------------------ scheduled items ------------------------------ */

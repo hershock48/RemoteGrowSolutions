@@ -263,6 +263,20 @@ export const store = {
     );
     return rows.map((r) => r.data as Checkin);
   },
+  /**
+   * The runs that have at least one entry: what Compare can draw. An entry
+   * belongs by its run id, or, from before entries carried one, by its day
+   * inside the run's dates, as lib/series.ts runReadings places it.
+   */
+  async runsWithEntries(facilityId: string): Promise<Set<string>> {
+    const d = await db();
+    const { rows } = await d.query(
+      `SELECT DISTINCT c.id FROM cycles c JOIN checkins k ON k.room_id = c.room_id
+       WHERE c.facility_id = $1 AND (k.data->>'cycleId' = c.id OR (NOT (k.data ? 'cycleId') AND k.day >= c.data->>'flipDate' AND k.day <= COALESCE(c.data->>'harvestedOn', '9999-12-31')))`,
+      [facilityId]
+    );
+    return new Set(rows.map((r) => String(r.id)));
+  },
   /** Newest first, across the facility, inside [fromDay, toDay]. */
   async checkinsBetween(facilityId: string, fromDay: string, toDay: string): Promise<Checkin[]> {
     const d = await db();
@@ -460,6 +474,40 @@ export const store = {
       [facilityId, sinceMs]
     );
     return rows.map((r) => ({ roomId: String(r.room_id), kind: r.kind as SensorSeries["kind"], uploadedAt: Number(r.uploaded_at) }));
+  },
+  /**
+   * Each export's first and last reading, newest upload first, without the
+   * readings, so a page can pick the exports of one run before loading any.
+   * The times are kept in order, so the first and last are the span.
+   */
+  async seriesSpans(roomId: string, limit = 40): Promise<{ id: string; from: number; to: number; uploadedAt: number }[]> {
+    const d = await db();
+    const { rows } = await d.query(
+      `SELECT id, uploaded_at, (data->'t'->>0)::float8 AS t0, (data->'t'->>-1)::float8 AS t1 FROM sensor_series WHERE room_id = $1 ORDER BY uploaded_at DESC LIMIT $2`,
+      [roomId, limit]
+    );
+    return rows.filter((r) => r.t0 !== null && r.t1 !== null).map((r) => ({ id: String(r.id), uploadedAt: Number(r.uploaded_at), from: Number(r.t0), to: Number(r.t1) }));
+  },
+  /** These exports, whole, newest upload first. */
+  async seriesByIds(ids: string[]): Promise<SensorSeries[]> {
+    if (!ids.length) return [];
+    const d = await db();
+    const { rows } = await d.query(`SELECT data FROM sensor_series WHERE id = ANY(string_to_array($1, ',')) ORDER BY uploaded_at DESC`, [ids.join(",")]);
+    return rows.map((r) => r.data as SensorSeries);
+  },
+  /**
+   * The exports with a reading inside [from, to), wall clock, newest upload
+   * first: a run's own exports, however many came after them. A run page
+   * that picked from the newest 40 uploads lost a finished run's exports
+   * once the next run had uploaded 40.
+   */
+  async seriesMeeting(roomId: string, from: number, to: number, limit = 6): Promise<SensorSeries[]> {
+    const d = await db();
+    const { rows } = await d.query(
+      `SELECT data FROM sensor_series WHERE room_id = $1 AND (data->'t'->>0)::float8 < $3 AND (data->'t'->>-1)::float8 >= $2 ORDER BY uploaded_at DESC LIMIT $4`,
+      [roomId, from, to, limit]
+    );
+    return rows.map((r) => r.data as SensorSeries);
   },
   async series(id: string): Promise<SensorSeries | null> {
     const d = await db();

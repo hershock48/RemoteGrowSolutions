@@ -32,6 +32,8 @@ export default async function Rooms({ params }: { params: Promise<{ slug: string
   const all = await store.rooms(facility.id);
   const archived = all.filter((r) => r.archivedAt);
   const base = `/f/${facility.slug}`;
+  // Compare draws runs of flower rooms; with fewer than two it has nothing to set side by side.
+  const runs = d.cycles.filter((c) => d.rooms.some((r) => r.id === c.roomId && r.kind === "flower")).length;
 
   return (
     <Shell facility={facility} viewer={viewer} backend={store.backend} current="/rooms">
@@ -41,9 +43,11 @@ export default async function Rooms({ params }: { params: Promise<{ slug: string
           <h1 className="mt-2 text-3xl sm:text-4xl">Every room, latest readings</h1>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href={`${base}/compare`} className="btn-ghost">
-            Compare rooms
-          </Link>
+          {runs >= 2 && (
+            <Link href={`${base}/compare`} className="btn-ghost">
+              Compare runs
+            </Link>
+          )}
           <Link href={`${base}/rooms/new`} className="btn-primary">
             Add a room
           </Link>

@@ -72,8 +72,9 @@ test("sensor export: a gap is a gap, not a zero", () => {
 
 test("sensor export: a decimal comma is a decimal when the columns are split another way", () => {
   assert.equal(cellNumber("23,5", ";"), 23.5);
-  const p = parseSensorCsv("time;temp;rh\n2026-11-15 06:00;23,5;60,2\n2026-11-15 06:15;23,7;59,8\n2026-11-15 06:30;24,0;59,1");
-  assert.deepEqual(p.cols.temp, [23.5, 23.7, 24]);
+  // Fahrenheit values: a temperature of 23,5 with no unit is now read as Celsius (exports.test.ts).
+  const p = parseSensorCsv("time;temp;rh\n2026-11-15 06:00;75,5;60,2\n2026-11-15 06:15;75,7;59,8\n2026-11-15 06:30;76,0;59,1");
+  assert.deepEqual(p.cols.temp, [75.5, 75.7, 76]);
   assert.deepEqual(p.cols.rh, [60.2, 59.8, 59.1]);
 });
 

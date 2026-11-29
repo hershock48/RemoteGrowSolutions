@@ -166,6 +166,10 @@ export type SensorSeries = {
   by: "client" | "rgs";
   t: number[];
   cols: Record<string, (number | null)[]>;
+  /** The unit the temperature came in: "C" was Celsius and is stored converted, "F" was not. Absent on exports stored before 2026-11-28, and on exports with no temperature. */
+  units?: { temp?: "C" | "F" };
+  /** Rows in the file before it was thinned to what the chart draws. Absent on exports stored before 2026-11-28. */
+  rows?: number;
 };
 
 export type EventKind = "task" | "milestone" | "transplant" | "flip" | "harvest" | "call" | "review";

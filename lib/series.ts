@@ -20,24 +20,86 @@ export function runReadings(checkins: Checkin[], cycle: Cycle): { day: number; c
 const pick = (rs: { day: number; c: Checkin }[], k: keyof Checkin) =>
   rs.filter((r) => typeof r.c[k] === "number").map((r) => ({ x: r.day, y: r.c[k] as number }));
 
+/**
+ * The smallest range each reading is drawn across, so steady readings draw
+ * as a steady line and not as noise stretched to the chart's full height.
+ */
+export const MIN_SPAN = { ec: 0.5, pct: 5, tempF: 2, rh: 5, vpd: 0.2, co2: 100, dryback: 5 } as const;
+
 /** Feed EC and runoff EC over the run. The gap between them is the story. */
 export function ecSeries(rs: { day: number; c: Checkin }[], room: Room): Series[] {
   return [
-    { name: "Runoff EC", points: pick(rs, "runoffEc"), slot: "primary", ceiling: room.targets.runoffEcMax, dots: true },
-    { name: "Feed EC", points: pick(rs, "feedEc"), slot: "secondary", band: room.targets.feedEc, dots: true },
+    { name: "Runoff EC", points: pick(rs, "runoffEc"), slot: "primary", ceiling: room.targets.runoffEcMax, dots: true, minSpan: MIN_SPAN.ec },
+    { name: "Feed EC", points: pick(rs, "feedEc"), slot: "secondary", band: room.targets.feedEc, dots: true, minSpan: MIN_SPAN.ec },
   ];
 }
 
 export function runoffSeries(rs: { day: number; c: Checkin }[], room: Room): Series[] {
-  return [{ name: "Runoff %", points: pick(rs, "runoffPct"), slot: "primary", band: room.targets.runoffPct, dots: true }];
+  return [{ name: "Runoff %", points: pick(rs, "runoffPct"), slot: "primary", band: room.targets.runoffPct, dots: true, minSpan: MIN_SPAN.pct }];
 }
 
 export function tempSeries(rs: { day: number; c: Checkin }[], room: Room): Series[] {
-  return [{ name: "Temperature °F", points: pick(rs, "tempF"), slot: "secondary", band: room.targets.tempF, dots: true }];
+  return [{ name: "Temperature °F", points: pick(rs, "tempF"), slot: "secondary", band: room.targets.tempF, dots: true, minSpan: MIN_SPAN.tempF }];
 }
 
 export function rhSeries(rs: { day: number; c: Checkin }[], room: Room): Series[] {
-  return [{ name: "RH %", points: pick(rs, "rh"), slot: "third", band: room.targets.rh, dots: true }];
+  return [{ name: "RH %", points: pick(rs, "rh"), slot: "third", band: room.targets.rh, dots: true, minSpan: MIN_SPAN.rh }];
+}
+
+/**
+ * The dryback the grower types each day, as a percent. It has no target on
+ * the room profile, so it draws without a band and no dot is called out.
+ */
+export function drybackSeries(rs: { day: number; c: Checkin }[]): Series[] {
+  return [{ name: "Dryback %", points: pick(rs, "dryback"), slot: "third", dots: true, minSpan: MIN_SPAN.dryback }];
+}
+
+/* ------------------------------ sensor exports by run ------------------------------ */
+
+/** A run's days in wall-clock milliseconds: midnight on the flip date to the end of its last day (today while it is on). */
+export function runSpan(c: Cycle, today: string): [number, number] {
+  const last = c.status === "harvested" && c.harvestedOn ? c.harvestedOn : today;
+  return [Date.parse(`${c.flipDate}T00:00:00Z`), Date.parse(`${addDays(last, 1)}T00:00:00Z`)];
+}
+
+/** An export's first and last reading, wall clock, without the readings. */
+export type ExportSpan = { id: string; from: number; to: number };
+
+const meets = (s: ExportSpan, [a, b]: [number, number]) => s.from < b && s.to >= a;
+
+/** The exports with a reading inside a run's days. One that straddles two runs belongs to both. */
+export const exportsOfRun = <T extends ExportSpan>(spans: T[], run: Cycle, today: string): T[] => spans.filter((s) => meets(s, runSpan(run, today)));
+
+/**
+ * The exports the room page draws, newest upload first: those with readings
+ * in the run it charts, and those in no run of the room at all (a veg room,
+ * the days between runs). An export from an earlier run is drawn on that
+ * run's own page, never on this run's axis, where it landed at day -65.
+ */
+export function exportsForRoom<T extends ExportSpan>(spans: T[], runs: Cycle[], charted: Cycle | null, today: string, n = 6): T[] {
+  return spans.filter((s) => (charted && meets(s, runSpan(charted, today))) || !runs.some((c) => meets(s, runSpan(c, today)))).slice(0, n);
+}
+
+/* ------------------------------ compare ------------------------------ */
+
+/** A genetic's name for matching: "Gelato #41" and "gelato 41" are the same strain. */
+export const strainKey = (genetic: string): string => genetic.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * The run to set beside this one on Compare: the newest finished run of the
+ * same genetic, in any live flower room, that has entries to draw. Null when
+ * there is none. Compare leaves archived rooms out, so their runs are not
+ * offered: the link would promise a run the page does not draw.
+ */
+export function lastRunOfStrain(run: Cycle, cycles: Cycle[], withEntries: Set<string>, rooms: Room[]): Cycle | null {
+  const key = strainKey(run.genetic);
+  if (!key) return null;
+  const live = new Set(rooms.filter((r) => r.kind === "flower" && !r.archivedAt).map((r) => r.id));
+  return (
+    cycles
+      .filter((c) => c.id !== run.id && c.status === "harvested" && live.has(c.roomId) && strainKey(c.genetic) === key && withEntries.has(c.id))
+      .sort((a, b) => (b.harvestedOn ?? b.flipDate).localeCompare(a.harvestedOn ?? a.flipDate))[0] ?? null
+  );
 }
 
 /* ------------------------------ timeline ------------------------------ */

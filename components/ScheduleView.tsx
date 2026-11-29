@@ -30,9 +30,17 @@ export default function ScheduleView({ room, editHref }: { room: Room; editHref:
 
   const span = b.photoperiodMin ?? 720;
   const on = parseHHMM(room.schedule.lightsOn) ?? 0;
-  const Wd = 640;
-  const x = (rel: number) => 8 + (Math.min(rel, span) / span) * (Wd - 16);
+  // The strip in thousandths of its width. The times are HTML at 12px over a
+  // stretched drawing, so a phone shows them at the same size as a laptop
+  // (the old 640-unit drawing put them at 5px on a phone).
+  const Wd = 1000;
+  const x = (rel: number) => (Math.min(rel, span) / span) * Wd;
   const hours = Array.from({ length: Math.floor(span / 120) + 1 }, (_, i) => i * 120);
+  const shots = (phase: "P1" | "P2", y0: number, y1: number) =>
+    b.events
+      .filter((e) => e.phase === phase)
+      .map((e) => `M${Math.round(x(e.rel))} ${y0}V${y1}`)
+      .join("");
 
   return (
     <div>
@@ -43,26 +51,26 @@ export default function ScheduleView({ room, editHref }: { room: Room; editHref:
         <Stat label="Of the container" value={b.substratePct === null ? "No container size" : pct(b.substratePct)} sub={room.containerGal ? `${room.containerGal} gal` : "add it on the profile"} />
       </dl>
 
-      <svg viewBox={`0 0 ${Wd} 74`} className="chart mt-4 h-auto w-full" role="img" aria-label={`Irrigation across the lights-on window: ${b.feeds} shots from ${b.events[0].on} to ${b.events[b.events.length - 1].off}`}>
-        <rect x={8} y={18} width={Wd - 16} height={26} rx={4} style={{ fill: "var(--chart-shade)" }} />
-        {hours.map((h) => (
-          <g key={h}>
-            <line x1={x(h)} x2={x(h)} y1={18} y2={48} style={{ stroke: "var(--chart-grid)" }} strokeWidth={1} />
-            <text x={x(h)} y={62} textAnchor={h === 0 ? "start" : h >= span - 60 ? "end" : "middle"} fontSize={11} style={{ fill: "var(--chart-axis)" }}>
+      <div className="chart lc mt-4" role="img" aria-label={`Irrigation across the lights-on window: ${b.feeds} shots from ${b.events[0].on} to ${b.events[b.events.length - 1].off}`}>
+        <div className="flex justify-between gap-3" aria-hidden="true">
+          <span className="lc-t" data-lc-text>Lights on {room.schedule.lightsOn}</span>
+          <span className="lc-t" data-lc-text>Lights off {room.schedule.lightsOff}</span>
+        </div>
+        <div className="relative mt-1.5 h-[30px] rounded" style={{ background: "var(--chart-shade)" }}>
+          <svg viewBox={`0 0 ${Wd} 30`} preserveAspectRatio="none" className="lc-strip absolute inset-0 h-full w-full overflow-visible" aria-hidden="true" focusable="false">
+            <path className="lc-grid" d={hours.map((h) => `M${Math.round(x(h))} 0V34`).join("")} />
+            <path className="lc-shot lc-secondary" d={shots("P1", 3, 27)} />
+            <path className="lc-shot lc-fourth" d={shots("P2", 9, 21)} />
+          </svg>
+        </div>
+        <div className="lc-x" aria-hidden="true">
+          {hours.map((h, i) => (
+            <span key={h} data-lc-text className={`lc-t${h === 0 ? " lc-first" : h >= span - 60 ? " lc-last" : ""}${hours.length > 4 && i % 2 === 1 ? " lc-minor" : ""}`} style={{ left: `${Math.round(x(h)) / 10}%` }}>
               {fmtClock(on + h)}
-            </text>
-          </g>
-        ))}
-        {b.events.map((e, i) => (
-          <rect key={i} x={x(e.rel) - 2} y={e.phase === "P1" ? 20 : 26} width={4} height={e.phase === "P1" ? 22 : 16} rx={1} style={{ fill: e.phase === "P1" ? "var(--chart-secondary)" : "var(--chart-fourth)" }} />
-        ))}
-        <text x={8} y={12} fontSize={11} style={{ fill: "var(--chart-axis)" }}>
-          Lights on {room.schedule.lightsOn}
-        </text>
-        <text x={Wd - 8} y={12} textAnchor="end" fontSize={11} style={{ fill: "var(--chart-axis)" }}>
-          Lights off {room.schedule.lightsOff}
-        </text>
-      </svg>
+            </span>
+          ))}
+        </div>
+      </div>
 
       {b.warnings.length > 0 && (
         <ul className="mt-2 space-y-1 text-sm text-warn">

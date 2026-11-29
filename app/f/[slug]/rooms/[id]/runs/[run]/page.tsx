@@ -5,10 +5,12 @@ import Shell from "@/components/Shell";
 import LineChart, { Legend } from "@/components/LineChart";
 import EntryLog from "@/components/EntryLog";
 import MediaList, { hasMedia } from "@/components/MediaList";
+import Notice from "@/components/Notice";
+import SeriesCharts from "@/components/SeriesCharts";
 import { requireFacility } from "@/lib/load";
 import { store } from "@/lib/store";
 import { diffDays, flowerDay, fmtDay } from "@/lib/dates";
-import { ecSeries, rhSeries, runoffSeries, runReadings, tempSeries } from "@/lib/series";
+import { drybackSeries, ecSeries, lastRunOfStrain, rhSeries, runoffSeries, runReadings, runSpan, tempSeries } from "@/lib/series";
 
 export const metadata: Metadata = { title: "Run" };
 
@@ -27,8 +29,9 @@ export const metadata: Metadata = { title: "Run" };
  * Nothing here is a second copy. It is the same entries, read by the run's
  * dates instead of by "the latest few".
  */
-export default async function RunPage({ params }: { params: Promise<{ slug: string; id: string; run: string }> }) {
+export default async function RunPage({ params, searchParams }: { params: Promise<{ slug: string; id: string; run: string }>; searchParams: Promise<{ saved?: string; sensor?: string | string[] }> }) {
   const { slug, id, run } = await params;
+  const sp = await searchParams;
   const { facility, viewer, today } = await requireFacility(slug);
   const [room, cycle] = await Promise.all([store.room(id), store.cycle(run)]);
   if (!room || room.facilityId !== facility.id) notFound();
@@ -36,10 +39,21 @@ export default async function RunPage({ params }: { params: Promise<{ slug: stri
 
   const base = `/f/${facility.slug}`;
   const roomHref = `${base}/rooms/${room.id}`;
+  const runHref = `${roomHref}/runs/${cycle.id}`;
   const on = cycle.status === "active";
   // By the run's id first: an entry made after the harvest date that was
   // written down still carries this run's id and belongs here, however late.
-  const inRange = await store.checkinsForRun(room.id, cycle.id, cycle.flipDate, on ? today : (cycle.harvestedOn ?? today));
+  const [inRange, exports, rooms, cycles, withEntries] = await Promise.all([
+    store.checkinsForRun(room.id, cycle.id, cycle.flipDate, on ? today : (cycle.harvestedOn ?? today)),
+    // The sensor exports with readings in this run's days, finished runs too.
+    store.seriesMeeting(room.id, ...runSpan(cycle, today), 6),
+    store.rooms(facility.id),
+    store.cycles(facility.id),
+    store.runsWithEntries(facility.id),
+  ]);
+  // Compare draws runs of live flower rooms only, so the link is offered only for those.
+  const comparable = room.kind === "flower" && !room.archivedAt;
+  const lastOfStrain = comparable ? lastRunOfStrain(cycle, cycles, withEntries, rooms) : null;
   const rs = runReadings(inRange, cycle);
   const entries = rs.map((r) => r.c).sort((a, b) => b.day.localeCompare(a.day) || b.at - a.at);
   const ec = ecSeries(rs, room);
@@ -52,6 +66,29 @@ export default async function RunPage({ params }: { params: Promise<{ slug: stri
   const photos = entries.filter((c) => c.photoUrl).length;
   const perSqft = cycle.outcome?.dryGrams && room.canopySqft ? cycle.outcome.dryGrams / room.canopySqft : null;
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const sensors = (exports.length > 0 || sp.saved === "export" || sp.saved === "export-removed") && (
+    <section id="sensors" className="mt-12 scroll-mt-28">
+      <h2 className="text-2xl text-bone">Sensor exports</h2>
+      {sp.saved === "export" && (
+        <Notice tone="ok" className="mt-3">
+          Export added. Its readings are from this run, so it is drawn here.
+        </Notice>
+      )}
+      {sp.saved === "export-removed" && (
+        <Notice tone="ok" className="mt-3">
+          Export removed.
+        </Notice>
+      )}
+      {exports.map((s) => (
+        <div key={s.id} className="card mt-4 p-4 sm:p-5">
+          <h3 className="text-lg text-bone">{s.kind === "substrate" ? "Substrate sensors" : "Environment sensors"}</h3>
+          <div className="mt-1">
+            <SeriesCharts series={s} flipDate={cycle.flipDate} endDay={lastDay} slug={facility.slug} timezone={facility.timezone} today={today} pick={sp.sensor} back={`${runHref}#sensors`} schedule={room.schedule} />
+          </div>
+        </div>
+      ))}
+    </section>
+  );
 
   return (
     <Shell facility={facility} viewer={viewer} backend={store.backend} current="/rooms">
@@ -90,13 +127,23 @@ export default async function RunPage({ params }: { params: Promise<{ slug: stri
       </dl>
 
       {entries.length === 0 ? (
-        <p className="card mt-8 px-5 py-4 text-sm text-muted">
-          Nothing was entered during this run, so there are no charts, videos or entries to show. Its dates{cycle.outcome?.dryGrams ? " and yield" : ""} are all that was recorded.
-        </p>
+        <>
+          <p className="card mt-8 px-5 py-4 text-sm text-muted">
+            Nothing was entered during this run, so there are no charts, videos or entries to show. Its dates{cycle.outcome?.dryGrams ? " and yield" : ""} are all that was recorded.
+          </p>
+          {sensors}
+        </>
       ) : (
         <>
           <section className="mt-10" aria-label="Charts for this run">
-            <h2 className="text-2xl text-bone">The run in charts</h2>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <h2 className="text-2xl text-bone">The run in charts</h2>
+              {comparable && (
+                <Link href={`${base}/compare?run=${cycle.id}${lastOfStrain ? `&run=${lastOfStrain.id}` : ""}`} className="inline-flex min-h-[24px] items-center text-sm font-semibold text-flare hover:underline">
+                  {lastOfStrain ? `Compare with the last ${lastOfStrain.genetic} run` : "Compare with another run"}
+                </Link>
+              )}
+            </div>
             <p className="mt-1 text-xs text-muted">By flower day, against the targets on the room profile as they stand today.</p>
             <div className="mt-4 grid gap-6 lg:grid-cols-2">
               <div className="card min-w-0 p-4 sm:p-5">
@@ -115,6 +162,12 @@ export default async function RunPage({ params }: { params: Promise<{ slug: stri
                 </div>
               </div>
               <div className="card min-w-0 p-4 sm:p-5">
+                <h3 className="text-lg text-bone">Dryback %</h3>
+                <div className="mt-3">
+                  <LineChart series={drybackSeries(rs)} ariaLabel={`Dryback for this run of ${room.name}, as entered each day`} />
+                </div>
+              </div>
+              <div className="card min-w-0 p-4 sm:p-5">
                 <h3 className="text-lg text-bone">Temperature °F</h3>
                 <div className="mt-3">
                   <LineChart series={tempSeries(rs, room)} ariaLabel={`Temperature for this run of ${room.name}`} />
@@ -128,6 +181,8 @@ export default async function RunPage({ params }: { params: Promise<{ slug: stri
               </div>
             </div>
           </section>
+
+          {sensors}
 
           <section id="videos" className="mt-12 scroll-mt-28">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
