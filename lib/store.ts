@@ -2,6 +2,7 @@ import "server-only";
 
 import type { CalEvent, CallNote, Checkin, Cycle, Facility, Inquiry, Report, Room, SensorSeries, TaskTick } from "./types";
 import { DEV_DATA_DIR, SCHEMA } from "./schema";
+import { claimToken } from "./once";
 
 /**
  * Storage, in the anchor/devine shape (glaze/catalog/apps.md) with one change
@@ -143,6 +144,11 @@ export async function seedDemoFacility(today: string): Promise<string> {
 
 export function newId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** A form token's first use is true, every repeat false. Called through once() in lib/once.ts. */
+export async function claimOnce(token: string): Promise<boolean> {
+  return claimToken(await db(), token);
 }
 
 const j = (v: unknown) => JSON.stringify(v);
