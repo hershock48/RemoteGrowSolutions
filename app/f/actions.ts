@@ -25,6 +25,8 @@ import { newId, store } from "@/lib/store";
 import { looksLikeVideo, videoPrefix } from "@/lib/video";
 import { checkAroyaKey } from "@/lib/vendors";
 import { formValues, postedValues, readNumbers, readSchedule, readTargets, roomChanges, staleParts, targetChanges } from "@/lib/roomform";
+import { platformFrom } from "@/lib/consultant";
+import { DEMO_NAME_TAKEN, DEMO_SLUG } from "@/lib/demo";
 import type { CalEvent, CallNote, Checkin, Cycle, EventKind, Facility, Readiness, Report, ReportText, Room, RoomKind, SensorConnection, TaskAuto, TaskTemplate, ZoneRead } from "@/lib/types";
 
 /**
@@ -1289,21 +1291,46 @@ export async function discardRevision(fd: FormData): Promise<void> {
 
 export async function createFacility(fd: FormData): Promise<void> {
   if (!(await isAdmin())) redirect("/admin/login?next=/admin/facilities/new");
+  const inquiryId = str(fd, "inquiryId", 40);
   const name = str(fd, "name", 120);
-  const slug = slugify(str(fd, "slug", 40) || name);
+  // The cut at 40 can end a made name on a hyphen, which is lost when it is
+  // read out by phone. components/NewPasscode.tsx makes the same name.
+  const slug = slugify(str(fd, "slug", 40) || name).replace(/-+$/, "");
   const passcode = str(fd, "passcode", 200);
   const back = "/admin/facilities/new";
-  if (!name) redirect(`${back}${q({ err: "name" })}`);
-  if (!SLUG.test(slug)) redirect(`${back}${q({ err: "slug" })}`);
-  if (passcode.length < PASSCODE_MIN) redirect(`${back}${q({ err: "passcode" })}`);
-  if (await store.facilityBySlug(slug)) redirect(`${back}${q({ err: "taken" })}`);
+  // A refusal keeps the inquiry the form came from. What was typed comes back
+  // through KeepTyped and the passcode from the page's memory, never through
+  // the address.
+  const refuse = (err: string) => redirect(`${back}${q({ err, from: inquiryId })}`);
+  const made = (s: string) => `${back}${q({ made: s, from: inquiryId })}`;
+  if (!name) refuse("name");
+  if (!SLUG.test(slug)) refuse("slug");
+  if (passcode.length < PASSCODE_MIN) refuse("passcode");
   const tz = str(fd, "timezone", 60) || SITE.timezone;
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: tz });
   } catch {
-    redirect(`${back}${q({ err: "timezone" })}`);
+    refuse("timezone");
   }
+  // A second send of the same form (a double tap, a slow line) lands where
+  // the first one did. Before, it said "That sign-in name is taken" about the
+  // facility the first send had just made.
+  if (!(await once(fd.get("once")))) {
+    for (let i = 0; i < 10; i++) {
+      const first = await store.facilityBySlug(slug);
+      if (first) {
+        if (first.name === name && Date.now() - first.createdAt < 10 * 60_000) redirect(made(first.slug));
+        refuse("taken");
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    refuse("again");
+  }
+  // "demo" is kept for the sample facility: loading or rebuilding the demo replaces whatever holds that name.
+  if (slug === DEMO_SLUG) refuse("kept");
+  if (await store.facilityBySlug(slug)) refuse("taken");
   const salt = newSalt();
+  const platform = platformFrom(str(fd, "platform", 40));
   const f: Facility = {
     id: newId("fac"),
     slug,
@@ -1321,26 +1348,62 @@ export async function createFacility(fd: FormData): Promise<void> {
     equipment: {},
     readiness: "conditional",
     readinessNote: "",
+    // The platform the inquiry named, as a row on the profile's sensor list.
+    sensors: platform ? [{ platform, account: "", access: "Not set up yet", liveUrl: "", note: "" }] : undefined,
+    intakeNote: str(fd, "intakeNote", 3000) || undefined,
     passcodeSalt: salt,
     passcodeHash: hashPasscode(salt, passcode),
     createdAt: Date.now(),
   };
   await store.createFacility(f);
-  const inquiryId = str(fd, "inquiryId", 40);
   if (inquiryId) {
     const iq = await store.inquiry(inquiryId);
-    if (iq) await store.saveInquiry({ ...iq, status: "onboarded" });
+    if (iq) await store.saveInquiry({ ...iq, status: "onboarded", facilitySlug: f.slug });
   }
   revalidatePath("/admin");
-  redirect(`/f/${f.slug}/profile?saved=created`);
+  // The hand-over: the sign-in name, and the passcode from the page's memory, once.
+  redirect(made(f.slug));
+}
+
+/** Every stored file under a folder (photos, sheet photos, videos), for the demo's rebuild and removal. */
+async function dropFolder(prefix: string): Promise<void> {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) return;
+  try {
+    const { list, del } = await import("@vercel/blob");
+    let cursor: string | undefined;
+    do {
+      const page = await list({ prefix, cursor, abortSignal: AbortSignal.timeout(8000) });
+      if (page.blobs.length) await del(page.blobs.map((b) => b.url), { abortSignal: AbortSignal.timeout(8000) });
+      cursor = page.hasMore ? page.cursor : undefined;
+    } while (cursor);
+  } catch {
+    /* files left behind cost pennies; the rows are right either way */
+  }
 }
 
 export async function loadDemoFacility(): Promise<void> {
   if (!(await isAdmin())) redirect("/admin/login?next=/admin");
   const { seedDemoFacility } = await import("@/lib/store");
-  console.log(`[rgs] ${await seedDemoFacility(todayIn(SITE.timezone))}`);
+  try {
+    console.log(`[rgs] ${await seedDemoFacility(todayIn(SITE.timezone))}`);
+  } catch (err) {
+    if (err instanceof Error && err.message === DEMO_NAME_TAKEN) redirect("/admin?demo=other#demo");
+    throw err;
+  }
+  // The rebuilt entries point at no files, so any the old ones pointed at go.
+  await dropFolder(`${DEMO_SLUG}/`);
   revalidatePath("/admin");
-  redirect("/admin?demo=loaded");
+  redirect("/admin?demo=loaded#demo");
+}
+
+/** The demo facility out of a real store: its rows, its stored files and the sample leads. The demo only. */
+export async function removeDemoFacility(): Promise<void> {
+  if (!(await isAdmin())) redirect("/admin/login?next=/admin");
+  const { deleteDemoFacility } = await import("@/lib/store");
+  if ((await deleteDemoFacility()) === "other") redirect("/admin?demo=other#demo");
+  await dropFolder(`${DEMO_SLUG}/`);
+  revalidatePath("/admin");
+  redirect("/admin?demo=removed#demo");
 }
 
 export async function setInquiryStatus(fd: FormData): Promise<void> {
@@ -1349,6 +1412,9 @@ export async function setInquiryStatus(fd: FormData): Promise<void> {
   const status = str(fd, "status", 12);
   if (iq && ["new", "contacted", "onboarded", "passed"].includes(status)) {
     await store.saveInquiry({ ...iq, status: status as typeof iq.status });
+    revalidatePath("/admin");
+    // The page says what changed: an inquiry set to Onboarded or Passed folds away out of the open list.
+    redirect(`/admin${q({ set: iq.id })}#inquiries`);
   }
   revalidatePath("/admin");
   redirect("/admin#inquiries");

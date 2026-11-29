@@ -69,8 +69,14 @@ export const loadPlan = cache(async (facilityId: string, today: string): Promise
   return { ...planOf(rooms, cycles, overdue, week), weekOf };
 });
 
-export async function loadDashboard(facility: Facility, today: string): Promise<Dashboard> {
-  const [{ rooms: live, cycles, activeCycle, events, weekOf }, recent] = await Promise.all([loadPlan(facility.id, today), store.recentCheckins(facility.id)]);
+/** What loadDashboard reads, when the caller has read it for many facilities at once (loadBoards). */
+export type DashboardReads = { rooms: Room[]; cycles: Cycle[]; recent: Map<string, Checkin[]>; overdue: CalEvent[]; week: CalEvent[] };
+
+export async function loadDashboard(facility: Facility, today: string, reads?: DashboardReads): Promise<Dashboard> {
+  // Handed its reads by loadBoards, it works them out the same way loadPlan does.
+  const [{ rooms: live, cycles, activeCycle, events, weekOf }, recent] = reads
+    ? [{ ...planOf(reads.rooms, reads.cycles, reads.overdue, reads.week), weekOf: weekStart(today) }, reads.recent]
+    : await Promise.all([loadPlan(facility.id, today), store.recentCheckins(facility.id)]);
   const flags = live
     .flatMap((room) =>
       evaluateRoom({ room, cycle: activeCycle.get(room.id) ?? null, checkins: recent.get(room.id) ?? [], events, today, timeZone: facility.timezone })
@@ -79,4 +85,46 @@ export async function loadDashboard(facility: Facility, today: string): Promise<
   const states = new Map(live.map((room) => [room.id, roomState(room, activeCycle.get(room.id), flags, nowOf(runEntries(room, activeCycle.get(room.id), recent.get(room.id) ?? []), today))]));
   const { summary, idle, waiting } = facilitySummary(live, (id) => activeCycle.has(id), states, flags);
   return { rooms: live, cycles, activeCycle, recent, flags, summary, idle, waiting, states, events, weekOf };
+}
+
+export type Board = { facility: Facility; today: string; d: Dashboard };
+
+/**
+ * Every facility's dashboard for the consultant home. The rooms, runs,
+ * latest entries and calendar of all facilities are read together, four
+ * queries whatever the number of facilities, then each facility is judged by
+ * loadDashboard on its own share, so a card's counts are the facility's own.
+ * Each facility keeps its own today and its own week, so one in another
+ * timezone is not judged on the wrong day around midnight. `cycles` holds
+ * the active runs only, which is all the judging reads.
+ */
+export async function loadBoards(facilities: Facility[]): Promise<Board[]> {
+  if (!facilities.length) return [];
+  const todays = facilities.map((f) => todayIn(f.timezone));
+  const weeks = todays.map(weekStart).sort();
+  const [rooms, cycles, entries, events] = await Promise.all([
+    store.roomsOfAll(),
+    store.activeCyclesOfAll(),
+    store.latestCheckinsOfAll(),
+    store.eventsOfAll(weeks[0], addDays(weeks[weeks.length - 1], 6)),
+  ]);
+  const of = <T extends { facilityId: string }>(list: T[], id: string) => list.filter((x) => x.facilityId === id);
+  return Promise.all(
+    facilities.map(async (facility, i) => {
+      const today = todays[i];
+      const weekOf = weekStart(today);
+      const end = addDays(weekOf, 6);
+      const recent = new Map<string, Checkin[]>();
+      for (const c of of(entries, facility.id)) recent.set(c.roomId, [...(recent.get(c.roomId) ?? []), c]);
+      const mine = of(events, facility.id);
+      const d = await loadDashboard(facility, today, {
+        rooms: of(rooms, facility.id),
+        cycles: of(cycles, facility.id),
+        recent,
+        overdue: mine.filter((e) => e.date < weekOf && !e.doneAt),
+        week: mine.filter((e) => e.date >= weekOf && e.date <= end),
+      });
+      return { facility, today, d };
+    })
+  );
 }

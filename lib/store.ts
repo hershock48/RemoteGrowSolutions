@@ -135,11 +135,18 @@ async function open(): Promise<Querier> {
  * Write the demo facility into whatever store is attached, on the
  * consultant's say-so. On a demo deployment this happens by itself at start;
  * with a real database it is a button on /admin, so the demo can be shown
- * from the real link and deleted afterwards like any facility.
+ * from the real link, and deleteDemoFacility takes it out again. A real
+ * database never gets the two sample leads.
  */
 export async function seedDemoFacility(today: string): Promise<string> {
   const { seedDemo } = await import("./demo");
-  return seedDemo(await db(), today);
+  return seedDemo(await db(), today, { leads: backend() !== "postgres" });
+}
+
+/** The demo's rows and the sample leads out of the store. "other" when the name "demo" is a real facility's. */
+export async function deleteDemoFacility(): Promise<"none" | "removed" | "other"> {
+  const { removeDemo } = await import("./demo");
+  return removeDemo(await db());
 }
 
 export function newId(prefix: string): string {
@@ -183,6 +190,53 @@ export const store = {
     const d = await db();
     const { rows } = await d.query(`SELECT data FROM facilities ORDER BY created_at ASC`);
     return rows.map((r) => r.data as Facility);
+  },
+
+  /*
+   * Every facility at once, for the consultant home (loadBoards in
+   * lib/load.ts and app/admin/page.tsx): one query each whatever the number
+   * of facilities, where a dashboard per facility took five each.
+   */
+  async roomsOfAll(): Promise<Room[]> {
+    const d = await db();
+    const { rows } = await d.query(`SELECT data FROM rooms ORDER BY created_at ASC`);
+    return rows.map((r) => r.data as Room);
+  },
+  /** Newest first, as cycles() sorts them. */
+  async activeCyclesOfAll(): Promise<Cycle[]> {
+    const d = await db();
+    const { rows } = await d.query(`SELECT data FROM cycles WHERE status = 'active'`);
+    return rows.map((r) => r.data as Cycle).sort((a, b) => b.createdAt - a.createdAt);
+  },
+  /** The latest few entries of every room still in use, newest first, as recentCheckins() keeps them. */
+  async latestCheckinsOfAll(perRoom = 8): Promise<Checkin[]> {
+    const d = await db();
+    const { rows } = await d.query(
+      `SELECT c.data FROM rooms r
+       CROSS JOIN LATERAL (SELECT data, day, at FROM checkins WHERE room_id = r.id ORDER BY day DESC, at DESC LIMIT $1) c
+       WHERE r.data->>'archivedAt' IS NULL
+       ORDER BY c.day DESC, c.at DESC`,
+      [perRoom]
+    );
+    return rows.map((r) => r.data as Checkin);
+  },
+  /** What loadDashboard reads of the calendar, for every facility: every open item up to `to`, and every item, open or done, from `from` to `to`. */
+  async eventsOfAll(from: string, to: string): Promise<CalEvent[]> {
+    const d = await db();
+    const { rows } = await d.query(`SELECT data FROM events WHERE date <= $2 AND (date >= $1 OR data->>'doneAt' IS NULL) ORDER BY date ASC`, [from, to]);
+    return rows.map((r) => r.data as CalEvent);
+  },
+  /** Each facility's newest call note, by the day the call was held. */
+  async latestCallOfAll(): Promise<CallNote[]> {
+    const d = await db();
+    const { rows } = await d.query(`SELECT DISTINCT ON (facility_id) data FROM call_notes ORDER BY facility_id, data->>'heldOn' DESC, week_of DESC`);
+    return rows.map((r) => r.data as CallNote);
+  },
+  /** Every facility's reports for the weeks starting on or after `weekOf`. */
+  async reportsOfAllSince(weekOf: string): Promise<Report[]> {
+    const d = await db();
+    const { rows } = await d.query(`SELECT data FROM reports WHERE week_of >= $1 ORDER BY week_of DESC`, [weekOf]);
+    return rows.map((r) => r.data as Report);
   },
 
   /* rooms */

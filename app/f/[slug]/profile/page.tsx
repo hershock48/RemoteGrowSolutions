@@ -295,6 +295,17 @@ export default async function Profile({ params, searchParams }: Params & Search)
         </fieldset>
       </form>
 
+      {/* The consultant's own note from setting the facility up (the new-facility form). Never the grower's to read. */}
+      {viewer === "rgs" && f.intakeNote && (
+        <section className="card mt-8 p-6" aria-labelledby="intake-note">
+          <h2 id="intake-note" className="eyebrow font-sans">
+            Your notes from setting it up
+          </h2>
+          <p className="mt-3 max-w-3xl whitespace-pre-line text-sm text-bone/85">{f.intakeNote}</p>
+          <p className="hint">Only you see this.</p>
+        </section>
+      )}
+
       {/* ── Sensor platforms ── */}
       <section id="sensors" className="card mt-8 scroll-mt-28 p-6">
         <p className="eyebrow">Sensor platforms</p>

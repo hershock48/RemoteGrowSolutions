@@ -34,8 +34,55 @@ type Querier = { query: (sql: string, params?: unknown[]) => Promise<{ rows: Rec
 
 export const DEMO_SLUG = "demo";
 export const DEMO_PASSCODE = "grow-demo";
+/** Fixed since 2026-11-04 (see below), so a facility called "demo" can be told from the sample. */
+const DEMO_ID = "fac_demo001";
+const DEMO_SALT = "demo-facility-salt-v1";
+/** The two sample leads the seed puts in an empty inbox where no database is attached. */
+const SAMPLE_LEADS = ["inq_demo001", "inq_demo002"];
+/** Every table that holds a facility's records by facility_id. A table added for a facility belongs here too. */
+export const FACILITY_TABLES = ["rooms", "cycles", "checkins", "events", "call_notes", "reports", "task_ticks", "sensor_series"] as const;
 
-export async function seedDemo(q: Querier, today: string): Promise<string> {
+/** What seedDemo throws rather than wipe a real facility that holds the sign-in name "demo". */
+export const DEMO_NAME_TAKEN = "The sign-in name demo belongs to a facility that is not the sample.";
+
+/** The sample, as opposed to a real facility that took the sign-in name "demo" before it was kept back. */
+export const isDemoFacility = (f: { id: string; passcodeSalt?: string }) => f.id === DEMO_ID || f.passcodeSalt === DEMO_SALT;
+
+/** The facility on the sign-in name "demo": none, the sample, or a real one that must not be touched. */
+async function demoRow(q: Querier): Promise<"none" | "demo" | "other"> {
+  const { rows } = await q.query(`SELECT data FROM facilities WHERE slug = $1`, [DEMO_SLUG]);
+  if (!rows.length) return "none";
+  return isDemoFacility(rows[0].data as Facility) ? "demo" : "other";
+}
+
+async function wipeDemo(q: Querier): Promise<void> {
+  const prev = await q.query(`SELECT id FROM facilities WHERE slug = $1`, [DEMO_SLUG]);
+  for (const r of prev.rows) {
+    for (const t of FACILITY_TABLES) await q.query(`DELETE FROM ${t} WHERE facility_id = $1`, [r.id]);
+    await q.query(`DELETE FROM facilities WHERE id = $1`, [r.id]);
+  }
+}
+
+/**
+ * Take the sample out of a store: its rows and the two sample leads. Refuses
+ * ("other") when the sign-in name belongs to a facility that is not the
+ * sample. Stored files are the caller's to remove (app/f/actions.ts).
+ */
+export async function removeDemo(q: Querier): Promise<"none" | "removed" | "other"> {
+  const found = await demoRow(q);
+  if (found === "other") return "other";
+  if (found === "demo") await wipeDemo(q);
+  await q.query(`DELETE FROM inquiries WHERE id = ANY($1)`, [SAMPLE_LEADS]);
+  return found === "demo" ? "removed" : "none";
+}
+
+/**
+ * `leads`: put the two sample inquiries in an empty inbox. Only where no
+ * database is attached (the demo deployment, the laptop's store): a real
+ * inbox never gets made-up people, and a rebuild there takes out any that an
+ * earlier seed left.
+ */
+export async function seedDemo(q: Querier, today: string, { leads = true }: { leads?: boolean } = {}): Promise<string> {
   // DETERMINISTIC, on purpose. A deployment with no database seeds this on
   // every instance independently. If ids, the salt or the readings differed
   // per instance, a cookie issued by one lambda would be refused by the next
@@ -68,15 +115,12 @@ export async function seedDemo(q: Querier, today: string): Promise<string> {
   const now = Date.parse(`${today}T12:00:00Z`);
   const DAY = 86_400_000;
 
-  // Wipe a previous demo, so the seed is repeatable.
-  const prev = await q.query(`SELECT id FROM facilities WHERE slug = $1`, [DEMO_SLUG]);
-  for (const r of prev.rows) {
-    for (const t of ["rooms", "cycles", "checkins", "events", "call_notes", "reports", "task_ticks", "sensor_series"]) await q.query(`DELETE FROM ${t} WHERE facility_id = $1`, [r.id]);
-    await q.query(`DELETE FROM facilities WHERE id = $1`, [r.id]);
-  }
+  // Wipe a previous demo, so the seed is repeatable. Never a real facility that holds the name.
+  if ((await demoRow(q)) === "other") throw new Error(DEMO_NAME_TAKEN);
+  await wipeDemo(q);
 
   // A fixed salt for the fixed demo passcode; newSalt() stays for real facilities.
-  const salt = "demo-facility-salt-v1";
+  const salt = DEMO_SALT;
   void newSalt;
   const facility: Facility = {
     id: id("fac"),
@@ -489,8 +533,9 @@ export async function seedDemo(q: Querier, today: string): Promise<string> {
   await q.query(`INSERT INTO reports (id, facility_id, week_of, data) VALUES ($1, $2, $3, $4::jsonb)`, [report.id, report.facilityId, report.weekOf, j(report)]);
 
   // Two inquiries for the consultant's inbox, unless they are already there.
+  if (!leads) await q.query(`DELETE FROM inquiries WHERE id = ANY($1)`, [SAMPLE_LEADS]);
   const existing = await q.query(`SELECT count(*)::int AS n FROM inquiries`);
-  if (Number(existing.rows[0]?.n ?? 0) === 0) {
+  if (leads && Number(existing.rows[0]?.n ?? 0) === 0) {
     const inquiries: Omit<Inquiry, "id" | "createdAt">[] = [
       { name: "Marcus Hill", email: "marcus@example.com", phone: "", facility: "Hill Family Farms", state: "Michigan", lights: "96", rooms: "2", sensors: "Growlink", note: "Two rooms, inconsistent yields between them, want a second set of eyes weekly.", status: "new" },
       { name: "Priya Natarajan", email: "", phone: "(555) 010-0144", facility: "Great Lakes Botanicals", state: "Michigan", lights: "420", rooms: "6", sensors: "Aroya", note: "", status: "contacted" },

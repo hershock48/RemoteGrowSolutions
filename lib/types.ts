@@ -297,6 +297,8 @@ export type Facility = {
   /** The daily and weekly list growers are prompted with. Unset means the house default. */
   tasks?: TaskTemplate[];
   sensors?: SensorConnection[];
+  /** The consultant's own note from setting the facility up, often the inquiry's words. Never shown to the grower. */
+  intakeNote?: string;
   /** sha256 of salt + passcode. The passcode itself is never stored. */
   passcodeHash: string;
   passcodeSalt: string;
@@ -317,4 +319,6 @@ export type Inquiry = {
   note: string;
   createdAt: number;
   status: "new" | "contacted" | "onboarded" | "passed";
+  /** The facility it was turned into, when it was made from this inquiry. */
+  facilitySlug?: string;
 };
