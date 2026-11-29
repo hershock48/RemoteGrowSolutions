@@ -9,6 +9,8 @@ import { liveLink } from "@/lib/livelink";
 import { irrigation } from "@/lib/irrigation";
 import { buildSchedule, parseHHMM } from "@/lib/schedule";
 import { DEFAULT_TASKS, periodFor, runoffFromZones, tickKey } from "@/lib/tasks";
+import { inCalendarYears, mergeEvent } from "@/lib/calendar";
+import { once } from "@/lib/once";
 import { colsOfKind, parseSensorCsv } from "@/lib/sensorcsv";
 import { loadDashboard } from "@/lib/load";
 import { draftReport } from "@/lib/report";
@@ -669,36 +671,38 @@ export async function saveEvent(fd: FormData): Promise<void> {
   const [path, hash] = back.split("#");
   const withErr = (err: string) => `${path}${path.includes("?") ? "&" : "?"}err=${err}${hash ? `#${hash}` : ""}`;
   const date = str(fd, "date", 10);
-  if (!isISODate(date)) redirect(withErr("date"));
+  if (!inCalendarYears(date)) redirect(withErr("date"));
   const title = str(fd, "title", 120);
   if (!title) redirect(withErr("title"));
-  const kind = str(fd, "kind", 12) as EventKind;
   const id = str(fd, "id", 40);
   const existing = id ? await store.event(id) : null;
   if (existing && existing.facilityId !== facility.id) redirect(back);
-  const e: CalEvent = {
-    id: existing?.id ?? newId("ev"),
-    facilityId: facility.id,
-    roomId: owned?.id,
-    cycleId: existing?.cycleId,
-    date,
-    title,
-    kind: (["task", "milestone", "transplant", "flip", "harvest", "call", "review"] as EventKind[]).includes(kind) ? kind : "task",
-    owner: str(fd, "owner", 6) === "rgs" ? "rgs" : "client",
-    doneAt: existing?.doneAt,
-    doneBy: existing?.doneBy,
-    source: existing?.source ?? "manual",
-    note: str(fd, "note", 1000) || undefined,
-    createdBy: existing?.createdBy ?? viewer,
-    createdAt: existing?.createdAt ?? Date.now(),
-    updatedAt: existing ? Date.now() : undefined,
+  // Land where the item shows, saying what happened. From the calendar, the
+  // week the item is in: an item dated outside the week on screen used to
+  // save and then seem to vanish. From a room, its list, which names the item
+  // however far ahead it is.
+  const onCalendar = path === `${base}/calendar` || path.startsWith(`${base}/calendar?`);
+  const landing = (item?: string) => {
+    const what = `&day=${date}${item ? `&item=${item}` : ""}${hash ? `#${hash}` : ""}`;
+    return onCalendar ? `${base}/calendar?week=${weekStart(date)}&saved=${existing ? "changed" : "added"}${what}` : `${path}${path.includes("?") ? "&" : "?"}saved=event${what}`;
   };
+  if (!(await once(fd.get("once")))) redirect(landing());
+  // Laid over the stored item: a field this form did not send keeps its value.
+  const e = mergeEvent(
+    existing,
+    {
+      title,
+      date,
+      kind: fd.has("kind") ? str(fd, "kind", 12) : undefined,
+      roomId: fd.has("roomId") ? (owned?.id ?? "") : undefined,
+      owner: fd.has("owner") ? str(fd, "owner", 6) : undefined,
+      note: fd.has("note") ? str(fd, "note", 1000) : undefined,
+    },
+    { id: newId("ev"), facilityId: facility.id, viewer, now: Date.now() }
+  );
   await store.saveEvent(e);
   revalidatePath(base, "layout");
-  // Saved from the calendar: land on the week the item is in. An item dated
-  // outside the week on screen used to save and then seem to vanish.
-  const onCalendar = path === `${base}/calendar` || path.startsWith(`${base}/calendar?`);
-  redirect(onCalendar ? `${base}/calendar?week=${weekStart(date)}${hash ? `#${hash}` : ""}` : back);
+  redirect(landing(e.id));
 }
 
 export async function toggleEvent(fd: FormData): Promise<void> {
@@ -707,7 +711,11 @@ export async function toggleEvent(fd: FormData): Promise<void> {
   const e = await store.event(str(fd, "id", 40));
   const back = safePath(str(fd, "back", 200), base);
   if (!e || e.facilityId !== facility.id) redirect(back);
-  if (e.doneAt) {
+  // The form says which way (done=1 or 0), so a second tap that gets through
+  // ticks again instead of unticking. A form without it flips, as before.
+  const done = fd.has("done") ? str(fd, "done", 1) === "1" : !e.doneAt;
+  if (done === !!e.doneAt) redirect(back);
+  if (!done) {
     e.doneAt = undefined;
     e.doneBy = undefined;
   } else {
@@ -809,7 +817,8 @@ function parseActions(text: string): ActionItem[] {
       let body = m ? m[2].trim() : l;
       let due: string | undefined;
       const d = body.match(/\b(\d{4}-\d{2}-\d{2})\b\.?$/);
-      if (d && isISODate(d[1])) {
+      // A year the calendar cannot show stays in the text: no week would list the item.
+      if (d && inCalendarYears(d[1])) {
         due = d[1];
         body = body.slice(0, d.index).replace(/\s*(by|due|on)\s*$/i, "").trim();
       }

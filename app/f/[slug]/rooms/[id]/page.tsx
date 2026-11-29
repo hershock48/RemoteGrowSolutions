@@ -10,11 +10,13 @@ import RoomVisual from "@/components/RoomVisual";
 import ScheduleView from "@/components/ScheduleView";
 import SeriesCharts from "@/components/SeriesCharts";
 import { TodayList, WeekGrid } from "@/components/TaskList";
+import Notice from "@/components/Notice";
 import { deleteEvent, endCycle, saveEvent, startCycle, toggleEvent, uploadSeries } from "@/app/f/actions";
 import { loadBoard } from "@/lib/board";
+import { FIRST_DAY, firstParam, LAST_DAY, laterOnRoom } from "@/lib/calendar";
 import { requireFacility } from "@/lib/load";
 import { store } from "@/lib/store";
-import { addDays, diffDays, flowerDay, fmtDay, fmtWhen, minutesNowIn } from "@/lib/dates";
+import { addDays, diffDays, flowerDay, fmtDay, fmtDayName, fmtWhen, isISODate, minutesNowIn } from "@/lib/dates";
 import { nowOf } from "@/lib/now";
 import { evaluateRoom } from "@/lib/rules";
 import { buildSchedule, isLit, parseHHMM } from "@/lib/schedule";
@@ -49,17 +51,17 @@ const ERRORS: Record<string, string> = {
   "export-size": "That file is over 3 MB. Export a shorter date range and upload again.",
   "export-empty": "Choose a file or paste the rows first.",
   "export-read": "No time column and no reading columns were found in that export. It needs a header row with a time or date column.",
-  date: "That is not a date.",
+  date: "Pick a date from 2000 to 2099.",
   title: "Give the item a name.",
 };
 
 // A message is shown beside the thing it is about, because the page is long
 // and every action lands back on its own section.
-const WHERE: Record<string, "tasks" | "graphs"> = { checkin: "tasks", cleared: "tasks", export: "graphs", "export-size": "graphs", "export-empty": "graphs", "export-read": "graphs", date: "tasks", title: "tasks" };
+const WHERE: Record<string, "tasks" | "graphs" | "scheduled"> = { checkin: "tasks", cleared: "tasks", export: "graphs", "export-size": "graphs", "export-empty": "graphs", "export-read": "graphs", date: "tasks", title: "tasks", event: "scheduled" };
 
 const phaseLine = (p?: Phase) => (p ? `${p.start}, ${p.shots} shot${p.shots === 1 ? "" : "s"} of ${p.shotMin} min${p.shots > 1 ? `, ${p.everyMin} min apart` : ""}` : "Not set");
 
-export default async function RoomPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ saved?: string; err?: string }> }) {
+export default async function RoomPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ saved?: string; err?: string; day?: string; item?: string }> }) {
   const { slug, id } = await params;
   const sp = await searchParams;
   const { facility, viewer, today } = await requireFacility(slug);
@@ -131,8 +133,19 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
   // A done item stays for a week after it was TICKED, whatever its date, so a
   // tick made by mistake on an old item can be taken back.
   const weekAgo = Date.now() - 7 * 86_400_000;
-  for (const e of upcoming) if (e.kind !== "flip" && e.kind !== "harvest" && (e.doneAt ? e.doneAt >= weekAgo : true) && diffDays(today, e.date) <= 28) items.set(e.id, e);
-  const scheduled = [...items.values()].sort((a, b) => a.date.localeCompare(b.date));
+  for (const e of upcoming) if (e.kind !== "flip" && e.kind !== "harvest" && (e.doneAt ? e.doneAt >= weekAgo : true)) items.set(e.id, e);
+  // Items more than four weeks out are listed under "Later": three of them,
+  // and the one just added from here wherever it falls. The calendar has the
+  // rest. An item added for far ahead used to vanish from here.
+  const added = sp.saved === "event" ? firstParam(sp.item) : undefined;
+  const dated = [...items.values()].sort((a, b) => a.date.localeCompare(b.date));
+  const later = dated.filter((e) => diffDays(today, e.date) > 28);
+  const { shown, rest } = laterOnRoom(later, added);
+  const scheduled: (CalEvent | "later" | "more")[] = [...dated.filter((e) => diffDays(today, e.date) <= 28), ...(later.length ? (["later"] as const) : []), ...shown, ...(rest.length ? (["more"] as const) : [])];
+  // After an Add from here: what went on the list, and for which day.
+  const addedItem = added ? dated.find((e) => e.id === added) : undefined;
+  const addedDay = addedItem?.date ?? firstParam(sp.day);
+  const scheduledLine = addedItem ? `Scheduled "${addedItem.title}" for ${fmtDayName(addedItem.date, today)}.` : isISODate(addedDay) ? `Scheduled for ${fmtDayName(addedDay, today)}.` : "The item is scheduled.";
   const tasksToday = rb ? tally(rb.today) : null;
 
   const liveLink = (what: string) =>
@@ -327,9 +340,19 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
 
         <div className="card mt-6 p-4 sm:p-5">
           <h3 className="text-sm font-semibold uppercase tracking-[0.14em] text-muted">Scheduled for this room</h3>
+          {sp.saved && WHERE[sp.saved] === "scheduled" && <Notice className="mt-3">{scheduledLine}</Notice>}
           <ul className="mt-2 divide-y divide-line">
             {scheduled.length === 0 && <li className="py-2.5 text-sm text-muted">Nothing scheduled.</li>}
             {scheduled.map((e) => {
+              if (e === "later") return <li key={e} className="pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Later</li>;
+              if (e === "more")
+                return (
+                  <li key={e} className="py-2.5 text-sm">
+                    <Link href={`${base}/calendar?week=${rest[0].date}`} className="inline-block py-0.5 font-semibold text-flare hover:underline">
+                      {rest.length} more on the calendar
+                    </Link>
+                  </li>
+                );
               const late = !e.doneAt && diffDays(e.date, today) > 0;
               return (
                 <li key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-[15px]">
@@ -380,7 +403,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
                 <label className="label" htmlFor="ev-date">
                   When
                 </label>
-                <input id="ev-date" name="date" type="date" className="field" defaultValue={today} required />
+                <input id="ev-date" name="date" type="date" className="field" min={FIRST_DAY} max={LAST_DAY} defaultValue={today} required />
               </div>
               <div>
                 <label className="label" htmlFor="ev-owner">
