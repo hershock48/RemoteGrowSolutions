@@ -201,6 +201,22 @@ export function spaced<T extends { at: number; label: string }>(ts: T[], span: n
   return ts.map((t, i) => ({ ...t, level: levelFor(span, (i % 4 === 0 ? 4 : i % 2 === 0 ? 2 : 1) * step) }));
 }
 
+/**
+ * Ticks for a chart drawn by date, on whole days: every day up to 12 days,
+ * then weeks, then fortnights and months of four weeks, so a wide chart
+ * shows at most 13 labels and a phone every second or fourth of them.
+ */
+export function dateTicks([lo, hi]: Domain, dayLabel: (d: number) => string): XTick[] {
+  const span = hi - lo;
+  // Plus 0, so a window that starts on its first day is 0 and never -0.
+  const first = Math.ceil(lo - 1e-9) + 0;
+  if (!(span > 0)) return [{ at: first, label: dayLabel(first) }];
+  const step = [1, 7, 14, 28].find((s) => span / s <= 12) ?? 28;
+  const days: { at: number; label: string }[] = [];
+  for (let d = first; d <= hi + 1e-9; d += step) days.push({ at: d, label: dayLabel(d) });
+  return spaced(days, span, step);
+}
+
 /** A fractional day to the nearest minute: its whole day and its clock. 23:59:59.9 is the next day's 00:00. */
 const atMinute = (x: number): [number, string] => {
   const all = Math.round(x * 1440);

@@ -28,9 +28,21 @@ export default function ExportField({ id, name, className, pasteName = "paste" }
         setRefused("paste");
       }
     };
+    // With a file picked the server reads the file and ignores the paste
+    // (uploadSeries). So the paste is left out of that send: a 3 MB file and
+    // a long paste together are more than the hosting takes in one request
+    // (about 4.5 MB), and the upload ended on an error screen.
+    const onFormData = (e: FormDataEvent) => {
+      const file = e.formData.get(name);
+      if (file instanceof File && file.size > 0) e.formData.delete(pasteName);
+    };
     form.addEventListener("submit", onSubmit);
-    return () => form.removeEventListener("submit", onSubmit);
-  }, [pasteName]);
+    form.addEventListener("formdata", onFormData);
+    return () => {
+      form.removeEventListener("submit", onSubmit);
+      form.removeEventListener("formdata", onFormData);
+    };
+  }, [name, pasteName]);
 
   return (
     <>

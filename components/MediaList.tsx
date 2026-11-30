@@ -1,4 +1,5 @@
 import Link from "next/link";
+import CanopyVideo from "./CanopyVideo";
 import { fmtDayName } from "@/lib/dates";
 import type { Checkin } from "@/lib/types";
 
@@ -47,10 +48,7 @@ export default function MediaList({ entries, limit, moreHref, emptyText }: { ent
               </h3>
               {c.videoUrl && (
                 <>
-                  <video controls preload="none" playsInline src={c.videoUrl} className="mt-2 aspect-video w-full rounded-lg border border-line bg-black" aria-label={`Canopy video, ${day}`} />
-                  <a href={c.videoUrl} target="_blank" rel="noopener" className="mt-1 inline-block text-sm text-flare hover:underline">
-                    Open the video on its own
-                  </a>
+                  <CanopyVideo url={c.videoUrl} day={day} className="mt-2 aspect-video w-full rounded-lg border border-line bg-black" />
                 </>
               )}
               {c.photoUrl && (

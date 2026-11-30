@@ -7,7 +7,7 @@ import type { Room } from "@/lib/types";
  * and P2 as a strip across the lights-on window, every shot with the time it
  * turns on and off and what it delivers per plant, and the day's totals.
  */
-export default function ScheduleView({ room, editHref }: { room: Room; editHref: string }) {
+export default function ScheduleView({ room, editHref, advisory }: { room: Room; editHref: string; advisory?: boolean }) {
   const b = buildSchedule(room.schedule, room.emittersPerPlant, room.emitterGph, room.containerGal);
   const perMin = room.emittersPerPlant * room.emitterGph * 63.09;
 
@@ -17,13 +17,24 @@ export default function ScheduleView({ room, editHref }: { room: Room; editHref:
         <p>
           {room.emittersPerPlant} dripper{room.emittersPerPlant === 1 ? "" : "s"} per plant at {room.emitterGph} GPH each delivers {ml(perMin)} mL a minute per plant.
         </p>
-        <p className="mt-1">
-          No P1 and P2 schedule is on this room yet.{" "}
-          <a href={editHref} className="font-semibold text-flare hover:underline">
-            Add lights on and off, and the P1 and P2 timing
-          </a>{" "}
-          and every shot is listed here with its on and off time and volume.
-        </p>
+        {advisory ? (
+          // A veg, mother or clone room may be hand watered: say what a schedule would add, not that one is missing.
+          <p className="mt-1">
+            No schedule is on this room. If it runs on a timer,{" "}
+            <a href={editHref} className="hit font-semibold text-flare hover:underline">
+              add lights on and off and the shot timing
+            </a>{" "}
+            and every shot is listed here.
+          </p>
+        ) : (
+          <p className="mt-1">
+            No P1 and P2 schedule is on this room yet.{" "}
+            <a href={editHref} className="font-semibold text-flare hover:underline">
+              Add lights on and off, and the P1 and P2 timing
+            </a>{" "}
+            and every shot is listed here with its on and off time and volume.
+          </p>
+        )}
       </div>
     );
   }

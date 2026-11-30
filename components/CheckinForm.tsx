@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { unstable_isUnrecognizedActionError, unstable_rethrow, useRouter } from "next/navigation";
 import KeepTyped from "./KeepTyped";
 import Notice from "./Notice";
@@ -68,6 +68,36 @@ const LABELS: Record<string, string> = Object.fromEntries(CHECKIN_FIELDS.map((f)
 const ZONE_BOX = /^z(\d{1,2})_(a|b|row)_(ec|ph|ml)$/;
 const fileStyle =
   "block w-full text-sm text-muted file:mr-3 file:min-h-[44px] file:rounded-full file:border file:border-edge file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-bone disabled:opacity-50";
+
+/**
+ * On an advisory room, the runoff reads and substrate boxes sit behind one
+ * line that opens them. The boxes stay in the form while it is shut, so what
+ * they hold is still sent and KeepTyped still keeps it. On a flower room this
+ * draws its children as they are.
+ */
+function Fold({ when, open, children }: { when: boolean; open: boolean; children: ReactNode }) {
+  if (!when) return <>{children}</>;
+  return (
+    <details
+      className="group"
+      open={open || undefined}
+      // A box in here that fails its check must be on screen for the browser to point at it.
+      onInvalidCapture={(e) => {
+        e.currentTarget.open = true;
+      }}
+    >
+      <summary className="card flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 px-5 py-3 text-sm font-semibold text-bone [&::-webkit-details-marker]:hidden">
+        <span>
+          Runoff reads and substrate <span className="font-normal text-muted">(optional, for a day you took them)</span>
+        </span>
+        <span aria-hidden="true" className="text-flare transition-transform group-open:rotate-90 motion-reduce:transition-none">
+          ▸
+        </span>
+      </summary>
+      <div className="mt-6 space-y-6">{children}</div>
+    </details>
+  );
+}
 
 export default function CheckinForm({
   slug,
@@ -456,6 +486,57 @@ export default function CheckinForm({
           : `Video uploading, ${video.pct ?? 0}%. You can save now.`
         : `${room.name}, ${dayLabel}`;
 
+  /* A veg, mother or clone room is advisory (README): it takes an entry when
+     there is something to report. So its form leads with what was seen and
+     the photo, then the environment and the feed, and folds the runoff reads
+     and substrate boxes away until they are wanted. A flower room's form is
+     as it was. The fold opens by itself when the day's entry already has one
+     of those readings or a refusal points at one, so nothing saved is hidden. */
+  const advisory = room.kind !== "flower";
+  const foldOpen = !!existing?.zones?.length || !!existing?.sheetUrl || fieldsFor("substrate").some((f) => existing?.[f.id as keyof Checkin] !== undefined) || /^z\d/.test(err ?? "") || fieldsFor("substrate").some((f) => f.id === err);
+  const observations = (
+    <fieldset className="card p-5">
+      <legend className="eyebrow px-1">Observations</legend>
+      <label className="label mt-3" htmlFor="observations">
+        Plant health, what you saw, what you changed
+      </label>
+      <textarea id="observations" name="observations" className="field" maxLength={3000} defaultValue={existing?.observations ?? ""} placeholder="Visible issues, feed changes, irrigation problems, alarms, crop development." />
+      <div className="mt-4">
+        <label className="label" htmlFor="photo">
+          Canopy photo, the whole room
+        </label>
+        {photos ? (
+          <>
+            {existing?.photoUrl && <OnFile url={existing.photoUrl} what="photo" remove="photoRemove" />}
+            <input id="photo" name="photo" type="file" accept="image/*" aria-describedby="photo-hint photo-note" onChange={(e) => void pick(e.currentTarget, setPhotoNote, setPhotoPick)} className={fileStyle} />
+            <span id="photo-hint" className="hint">
+              Same spot, same framing every time. It is made smaller on the phone before it is sent.
+              {existing?.photoUrl ? " A new photo replaces the one on file." : ""}
+            </span>
+            {photoPick && <Picked key={photoPick.url} p={photoPick} />}
+            <span id="photo-note" role="status" className={photoNote ? "error" : "sr-only"}>
+              {photoNote}
+            </span>
+          </>
+        ) : (
+          <p className="text-sm text-muted">Photo uploads are not switched on for this deployment yet. The entry saves without one.</p>
+        )}
+      </div>
+      <VideoField
+        slug={slug}
+        roomId={room.id}
+        day={day}
+        enabled={photos}
+        initialUrl={existing?.videoUrl}
+        onBusy={videoBusy}
+        onProgress={(p) => setVideo((v) => ({ ...v, pct: p }))}
+        onSaved={videoSaved}
+        removeForm={REMOVE_VIDEO}
+        removeRef={removeVideo}
+      />
+    </fieldset>
+  );
+
   return (
     <>
     <form
@@ -492,6 +573,9 @@ export default function CheckinForm({
       {errText && !saving && !trouble && <Notice tone="error">{errText}</Notice>}
       {savedText && <Notice tone={after === "lost" || (!after && saved !== "entry") ? "info" : "ok"}>{savedText}</Notice>}
 
+      {advisory && <p className="max-w-2xl text-sm text-muted">An advisory room. Fill in what you have, and leave the rest empty. Nothing here is required.</p>}
+      {advisory && observations}
+
       <fieldset className="card p-5">
         <legend className="eyebrow px-1">{GROUPS.environment}</legend>
         <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{fieldsFor("environment").map(number)}</div>
@@ -503,10 +587,13 @@ export default function CheckinForm({
         <p className="mt-3 text-sm text-muted">
           {hasSchedule
             ? `From the room profile: ${feeds} feeds a day, ${ml(scheduleMl)} mL per plant, through ${room.emittersPerPlant} dripper${room.emittersPerPlant === 1 ? "" : "s"} at ${room.emitterGph} GPH.`
-            : `No P1 and P2 schedule on the room profile yet, so enter today's shots. ${room.emittersPerPlant} dripper${room.emittersPerPlant === 1 ? "" : "s"} at ${room.emitterGph} GPH per plant.`}
+            : advisory
+              ? `Enter the shots if the room was fed today. ${room.emittersPerPlant} dripper${room.emittersPerPlant === 1 ? "" : "s"} at ${room.emitterGph} GPH per plant.`
+              : `No P1 and P2 schedule on the room profile yet, so enter today's shots. ${room.emittersPerPlant} dripper${room.emittersPerPlant === 1 ? "" : "s"} at ${room.emitterGph} GPH per plant.`}
         </p>
       </fieldset>
 
+      <Fold when={advisory} open={foldOpen}>
       <fieldset className="card p-5">
         <legend className="eyebrow px-1">Runoff by feed zone</legend>
         <p className="mt-2 max-w-3xl text-sm text-muted">
@@ -624,47 +711,9 @@ export default function CheckinForm({
         <legend className="eyebrow px-1">{GROUPS.substrate}</legend>
         <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{fieldsFor("substrate").map(number)}</div>
       </fieldset>
+      </Fold>
 
-      <fieldset className="card p-5">
-        <legend className="eyebrow px-1">Observations</legend>
-        <label className="label mt-3" htmlFor="observations">
-          Plant health, what you saw, what you changed
-        </label>
-        <textarea id="observations" name="observations" className="field" maxLength={3000} defaultValue={existing?.observations ?? ""} placeholder="Visible issues, feed changes, irrigation problems, alarms, crop development." />
-        <div className="mt-4">
-          <label className="label" htmlFor="photo">
-            Canopy photo, the whole room
-          </label>
-          {photos ? (
-            <>
-              {existing?.photoUrl && <OnFile url={existing.photoUrl} what="photo" remove="photoRemove" />}
-              <input id="photo" name="photo" type="file" accept="image/*" aria-describedby="photo-hint photo-note" onChange={(e) => void pick(e.currentTarget, setPhotoNote, setPhotoPick)} className={fileStyle} />
-              <span id="photo-hint" className="hint">
-                Same spot, same framing every time. It is made smaller on the phone before it is sent.
-                {existing?.photoUrl ? " A new photo replaces the one on file." : ""}
-              </span>
-              {photoPick && <Picked key={photoPick.url} p={photoPick} />}
-              <span id="photo-note" role="status" className={photoNote ? "error" : "sr-only"}>
-                {photoNote}
-              </span>
-            </>
-          ) : (
-            <p className="text-sm text-muted">Photo uploads are not switched on for this deployment yet. The entry saves without one.</p>
-          )}
-        </div>
-        <VideoField
-          slug={slug}
-          roomId={room.id}
-          day={day}
-          enabled={photos}
-          initialUrl={existing?.videoUrl}
-          onBusy={videoBusy}
-          onProgress={(p) => setVideo((v) => ({ ...v, pct: p }))}
-          onSaved={videoSaved}
-          removeForm={REMOVE_VIDEO}
-          removeRef={removeVideo}
-        />
-      </fieldset>
+      {!advisory && observations}
 
       {/* On a phone Save stays in reach at the foot of the screen, over the
           form, with a line saying where it saves. The boxes keep clear of it

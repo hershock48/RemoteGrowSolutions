@@ -61,7 +61,7 @@ export default async function Entry({ params, searchParams }: { params: Promise<
                 <Link href={`${base}/checkin?room=${r.id}`} className="card block p-5 hover:border-flare">
                   <p className="font-display text-lg font-bold text-bone">{r.name}</p>
                   <p className="mt-1 text-sm text-muted">
-                    {c ? `${c.genetic || "run"}, day ${flowerDay(c.flipDate, today) ?? 0}` : r.kind === "flower" ? "no active run" : r.kind}
+                    {c ? `${c.genetic || "run"}, day ${flowerDay(c.flipDate, today) ?? 0}` : r.kind === "flower" ? "no active run" : r.kind === "mom" ? "mother" : r.kind}
                     {latest ? ` · last entry ${fmtDay(latest.day)}` : " · no entries yet"}
                   </p>
                 </Link>

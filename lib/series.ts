@@ -17,6 +17,27 @@ export function runReadings(checkins: Checkin[], cycle: Cycle): { day: number; c
     .sort((a, b) => a.day - b.day || a.c.at - b.c.at);
 }
 
+/** How far back a room with no runs (veg, mother, clone) is charted, counted from its newest entry. */
+export const DATED_WINDOW_DAYS = 60;
+
+/**
+ * The entries of a room that keeps no runs, oldest first, for the same charts
+ * a run gets. With no flip to count from, `day` is days since `from`, the
+ * first day of the window (datedFrom), and the chart labels it as a date.
+ */
+export function datedReadings(checkins: Checkin[], from: string): { day: number; c: Checkin }[] {
+  return checkins
+    .filter((c) => c.day >= from)
+    .map((c) => ({ day: diffDays(from, c.day), c }))
+    .sort((a, b) => a.day - b.day || a.c.at - b.c.at);
+}
+
+/** The first day of that window: 60 days up to the newest entry, or null with no entries. */
+export function datedFrom(checkins: Checkin[]): string | null {
+  const newest = checkins.reduce<string | null>((m, c) => (m === null || c.day > m ? c.day : m), null);
+  return newest ? addDays(newest, -(DATED_WINDOW_DAYS - 1)) : null;
+}
+
 const pick = (rs: { day: number; c: Checkin }[], k: keyof Checkin) =>
   rs.filter((r) => typeof r.c[k] === "number").map((r) => ({ x: r.day, y: r.c[k] as number }));
 

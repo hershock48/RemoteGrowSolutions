@@ -526,6 +526,70 @@ missed on Home, on the room and on the consultant home. Nothing here was tried
 on a real phone or on the live site, and no browser other than Chromium was
 used.
 
+## The round of 2026-11-30: advisory rooms, videos that will not play, size limits, the error log
+
+Four things the audit's last pass listed as never looked at.
+
+**Veg, mother and clone rooms have their own page.** They are advisory (see
+Decisions): no runs, no daily list, an entry when there is something to
+report. Until now they wore the flower room's page, which said "Day of flower:
+No active run", listed P1 and P2 timing as "Not set", showed eight rings that
+mostly read "No reading", and ended in a Run section that could never be used.
+Their charts could never draw, because every chart read a run's entries.
+
+- The room page says it is an advisory room and that nothing counts as missed.
+  It shows temperature and RH, and any other ring the room has a reading or a
+  setpoint for. The profile drops Day of flower, and P1 and P2 when they are
+  not set. A veg room shows its veg duration. There is no Run section, unless
+  the room was a flower room once, when its past runs stay reachable.
+- Its charts are drawn by date: the 60 days up to the newest entry
+  (`datedFrom`, `datedReadings` in `lib/series.ts`, `dateTicks` in
+  `lib/chart.ts`). A chart with no readings is left out, and a group with none
+  is one line saying so. Videos and photos are the room's newest twelve.
+  Entries in that window are marked against the room's setpoints.
+- The entry form leads with Observations and the photo, then the environment
+  and the feed. Runoff by zone and the substrate boxes sit behind one line,
+  "Runoff reads and substrate (optional)". It opens by itself when the day's
+  entry already has one of those readings, when a refusal points at one, or
+  when the browser finds a bad number in one. The boxes are in the form while
+  it is shut, so what they hold is sent and kept like any other box.
+- A room that is not a flower room but still has a run on (its kind was
+  changed mid-run) keeps the flower page, so the run can be closed.
+- What an advisory room should collect beyond this (cuts taken, rooting
+  counts, transplant dates) is Jake's call and is on the questions list.
+
+**A video the browser cannot play says so.** An iPhone records HEVC in a .mov
+unless its camera is set to Most Compatible, and many Windows browsers cannot
+decode it. The player gave up or played sound over black, and said nothing.
+`components/CanopyVideo.tsx` now draws every canopy video: when the player
+reports an error, or the file loads with no picture, a sentence says what
+happened and what works instead. A Download link is always beside "Open the
+video on its own", through the store's `?download=1`. Checked with a file that
+has a QuickTime header and nothing decodable in it. Not checked with a real
+iPhone clip.
+
+**Size limits agree with the hosting.** Vercel turns away a request over about
+4.5 MB before the app sees it. Server actions took 5 MB, which held only on a
+laptop. The limit is now 4,450,000 bytes (`next.config.ts`). The entry form
+already holds its two photos to 4 MB together. The export form sent a picked
+file and a long paste together, up to about 5 MB, though the server reads only
+the file when there is one. With a file picked, the paste is now left out of
+the send (`components/ExportField.tsx`).
+
+**A failed request leaves one line that says what failed.**
+`instrumentation.ts` logs the error's code (the digest the error screen shows
+the person), its name and message cut to 300 characters, the route, whether it
+was a page, an action or a route handler, the path with no query string, and
+the facility's sign-in name. It logs no query string, cookie, header or
+anything typed. It goes to the hosting's runtime log, which is kept briefly.
+Nothing sends an alert, because there is no mailbox yet.
+
+Checked on the laptop: 280 unit tests, 47 checks of the advisory pages at 390
+and 1440 with a flower room confirmed unchanged, the video fallback in the room
+page and the entry log, and the export send with and without a file. The
+58-check walk of the earlier round ran clean apart from one check of its own
+that reads a date out of the "Entered" line.
+
 ## The Aroya reference (2026-11-16, later the same day)
 
 Jake: Aroya's customer interface is the reference for presenting a profile
@@ -690,8 +754,9 @@ See `.env.example`. Three values, all set by Kevin in the Vercel dashboard:
   for coco at day 20 is wrong for rockwool at day 50. The consultant edits
   targets on the weekly call; the rules follow.
 - **Veg, mother and clone rooms exist but have no missing-submission rule.**
-  Jake's decision: advisory, not active management. They take check-ins when
-  the grower has something to report.
+  Jake's decision: advisory, not active management. They take entries when
+  the grower has something to report, and their page and form are built for
+  that (the round of 2026-11-30).
 - **Action items are text lines, parsed.** "grower: verify emitter rates by
   2026-11-08" is faster to type on a call than a form with three boxes, and
   it round-trips through the edit screen unchanged.

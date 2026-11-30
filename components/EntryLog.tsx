@@ -1,4 +1,5 @@
 import { fmtDayName, fmtStamp } from "@/lib/dates";
+import CanopyVideo from "./CanopyVideo";
 import { ml } from "@/lib/irrigation";
 import { outside, type Judged } from "@/lib/rules";
 import Link from "next/link";
@@ -186,11 +187,8 @@ export default function EntryLog({
             )}
             {c.videoUrl && (
               <div className="mt-3">
-                {/* preload="none": a log of sixteen days must not start sixteen downloads. */}
-                <video controls preload="none" playsInline src={c.videoUrl} className="aspect-video w-full max-w-md rounded-lg border border-line bg-black" aria-label={`Canopy video, ${day}`} />
-                <a href={c.videoUrl} target="_blank" rel="noopener" className="mt-1 inline-block text-sm text-flare hover:underline">
-                  Open the canopy video on its own
-                </a>
+                {/* preload="none" inside: a log of sixteen days must not start sixteen downloads. */}
+                <CanopyVideo url={c.videoUrl} day={day} className="aspect-video w-full max-w-md rounded-lg border border-line bg-black" openText="Open the canopy video on its own" />
               </div>
             )}
           </article>

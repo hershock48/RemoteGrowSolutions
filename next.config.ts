@@ -33,7 +33,12 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["pg", "@electric-sql/pglite"],
   // A canopy photo (4 MB) or a sensor export (3 MB) rides in a server action.
   // The default limit is 1 MB, which refused both before the action ran.
-  experimental: { serverActions: { bodySizeLimit: "5mb" } },
+  // The hosting turns away any request over about 4.5 MB before the app sees
+  // it, so this sits just under that and well over what the forms send (the
+  // entry form holds its two photos to 4 MB together, the export form to
+  // 3 MB). It was 5 MB until 2026-11-30, which only held on a laptop: between
+  // 4.5 and 5 MB the live site answered with the hosting's own error page.
+  experimental: { serverActions: { bodySizeLimit: 4_450_000 } },
   async headers() {
     return [
       {

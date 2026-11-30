@@ -30,10 +30,10 @@ import { nowOf, runEntries as currentRun, type Reading } from "@/lib/now";
 import { evaluateRoom, roomState } from "@/lib/rules";
 import { RUN_ERR_FIELD, runErrText, type RunField } from "@/lib/runs";
 import { buildSchedule, isLit, parseHHMM } from "@/lib/schedule";
-import { drybackSeries, ecSeries, exportsForRoom, exportsOfRun, lastRunOfStrain, MIN_SPAN, ownHarvest, rhSeries, runDays, runoffSeries, runReadings, tempSeries, withRunTargets } from "@/lib/series";
+import { DATED_WINDOW_DAYS, datedFrom, datedReadings, drybackSeries, ecSeries, exportsForRoom, exportsOfRun, lastRunOfStrain, MIN_SPAN, ownHarvest, rhSeries, runDays, runoffSeries, runReadings, tempSeries, withRunTargets } from "@/lib/series";
 import { tally, URGENT_LINE } from "@/lib/tasks";
 import { vpdKpa } from "@/lib/vpd";
-import type { Series } from "@/lib/chart";
+import { dateTicks, xDomain, type Series } from "@/lib/chart";
 import type { CalEvent, Phase, Range } from "@/lib/types";
 
 // Named for the room and the facility, behind the same door and the same
@@ -84,6 +84,9 @@ const ERRORS: Record<string, string> = {
 // and every action lands back on its own section.
 const WHERE: Record<string, "tasks" | "graphs" | "scheduled"> = { checkin: "tasks", cleared: "tasks", export: "graphs", "export-removed": "graphs", "export-size": "graphs", "paste-size": "graphs", "export-empty": "graphs", "export-read": "graphs", "export-rows": "graphs", "export-cols": "graphs", "export-time": "graphs", date: "tasks", title: "tasks", event: "scheduled" };
 
+/** The room's kind as its page names it. */
+const KIND_NAME = { flower: "Flower", veg: "Veg", mom: "Mother", clone: "Clone" } as const;
+
 const phaseLine = (p?: Phase) => (p ? `${p.start}, ${p.shots} shot${p.shots === 1 ? "" : "s"} of ${p.shotMin} min${p.shots > 1 ? `, ${p.everyMin} min apart` : ""}` : "Not set");
 
 // What the run forms say when they land back here. Shown in the run card, where the redirect lands.
@@ -119,7 +122,19 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
   // Charts follow the active run; with none, the last finished one, so a
   // room between runs still shows what happened.
   const charted = cycle ?? past[0] ?? null;
-  const rs = charted ? runReadings(checkins, charted) : [];
+  /* A veg, mother or clone room keeps no runs (README: advisory, entries when
+     there is something to report). Its page drops what only a run has, and
+     its charts are drawn by date. Until 2026-11-30 it wore the flower room's
+     page: "Day of flower: No active run", a Run section, and charts that
+     could never draw, because every chart read a run's entries. A room that
+     was a flower room once and still has a run on keeps the flower page, so
+     that run can be closed. */
+  const advisory = room.kind !== "flower" && !cycle;
+  const windowFrom = advisory ? datedFrom(checkins) : null;
+  const rs = advisory ? (windowFrom ? datedReadings(checkins, windowFrom) : []) : charted ? runReadings(checkins, charted) : [];
+  // The x axis of those charts: days since the window's first day, said as dates.
+  const dateOf = (x: number) => (windowFrom ? fmtDay(addDays(windowFrom, Math.round(x))) : "");
+  const byDate = (series: Series[]) => (advisory && windowFrom ? { xLabel: "Date", xTicks: dateTicks(xDomain(series.filter((q) => q.points.length)), dateOf), xWords: dateOf, tableStep: 1 } : {});
   // Sensor exports: those with readings in the charted run, drawn on its
   // flower days, and those in no run of this room, drawn by date. An export
   // from an earlier run is drawn on that run's page.
@@ -157,17 +172,26 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
     },
   ];
   const co2: Series[] = [{ name: "CO₂ ppm", slot: "fourth", band: jt.co2, dots: true, minSpan: MIN_SPAN.co2, points: rs.filter((r) => r.c.co2 !== undefined).map((r) => ({ x: r.day, y: r.c.co2! })) }];
+  const runoffPctSeries = runoffSeries(rs, judged);
+  const dryback = drybackSeries(rs);
+  const temp = tempSeries(rs, judged);
+  const rhS = rhSeries(rs, judged);
+  const any = (...groups: Series[][]) => groups.some((g) => g.some((q) => q.points.length > 0));
+  // A flower room always shows its charts, empty or not, so the page keeps its shape from day 1.
+  const feedCharts = !advisory || any(ec, runoffPctSeries, dryback);
+  const envCharts = !advisory || any(temp, rhS, vpd, co2);
+  const windowNote = `The ${DATED_WINDOW_DAYS} days up to the newest entry, by date.`;
   // The run's latest values of a reading, oldest first: the line under its
   // ring (RC10). Only while a run is on, as the rings speak for the room now.
   const trend = (pick: (c: (typeof rs)[number]["c"]) => number | undefined) =>
-    cycle
+    cycle || advisory
       ? rs
           .map((r) => pick(r.c))
           .filter((v): v is number => v !== undefined && Number.isFinite(v))
           .slice(-14)
       : undefined;
   // The entry log marks readings against today's targets for the run that is on only.
-  const inThisRun = new Set(cycle ? rs.map((r) => r.c.id) : []);
+  const inThisRun = new Set(cycle || advisory ? rs.map((r) => r.c.id) : []);
   // The rings read this run only, each reading with its own day (lib/now.ts).
   const now = nowOf(currentRun(room, cycle, checkins), today);
   const from = (r?: Reading) => (!r ? undefined : !r.current ? `${fmtShortDate(r.day, today)}, ${daysAgo(r.day, today)}` : r.day !== now.day ? fmtShortDate(r.day, today) : undefined);
@@ -249,7 +273,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow">
-            {room.kind} room{room.archivedAt ? " · archived" : ""}
+            {KIND_NAME[room.kind]} room{room.archivedAt ? " · archived" : ""}
           </p>
           <h1 className="mt-2 text-3xl sm:text-4xl">{room.name}</h1>
           {cycle && (
@@ -257,6 +281,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
               <span className="font-semibold text-bone">Day {day ?? 0}</span> of {total} · {cycle.genetic || "Unnamed run"}
             </p>
           )}
+          {advisory && !room.archivedAt && <p className="mt-2 max-w-xl text-[15px] text-muted">An advisory room. It keeps no runs and has no daily list, so nothing here counts as missed. Enter data when there is something to report.</p>}
           {/* A new flower room opens here, and its start form is screens below, at the foot of the page. */}
           {startForm && !room.archivedAt && (
             <p className="mt-2 text-[15px] text-muted">
@@ -306,7 +331,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           ["#environment", "Environment"],
           ["#videos", "Videos"],
           ["#entries", "Entries"],
-          ["#run", "Run"],
+          ...(advisory && !past.length ? [] : ([["#run", advisory ? "Past runs" : "Run"]] as [string, string][])),
         ]}
       />
 
@@ -325,15 +350,18 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
             {now.day ? `Newest entry ${fmtShortDate(now.day, today)}` : room.kind !== "flower" ? "Nothing entered yet" : !cycle ? "No run on, so no current readings" : "Nothing entered in this run yet"}. Green is inside the setpoint, yellow is outside it, grey with a date is too old to count.
           </span>
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-4 xl:grid-cols-8">
-          <Gauge label="Temp" unit="°F" {...ring(now.tempF)} range={t.tempF} trend={trend((c) => c.tempF)} href="#chart-temp" />
-          <Gauge label="RH" unit="%" {...ring(now.rh)} range={t.rh} trend={trend((c) => c.rh)} href="#chart-rh" />
-          <Gauge label="VPD" unit="kPa" {...ring(now.vpd)} range={t.vpd} digits={2} trend={trend((c) => vpdKpa(c.tempF, c.rh))} href="#chart-vpd" />
-          <Gauge label="CO₂" unit="ppm" {...ring(now.co2)} range={t.co2} trend={trend((c) => c.co2)} href="#chart-co2" />
-          <Gauge label="Substrate WC" unit="%" {...ring(now.substrateWc)} trend={trend((c) => c.substrateWc)} href={substrate.length ? "#chart-substrate" : undefined} />
-          <Gauge label="Substrate EC" unit="mS/cm" {...ring(now.substrateEc)} trend={trend((c) => c.substrateEc)} href={substrate.length ? "#chart-substrate" : undefined} />
-          <Gauge label="Runoff EC" unit="mS/cm" {...ring(now.runoffEc)} ceiling={t.runoffEcMax} trend={trend((c) => c.runoffEc)} href="#chart-ec" />
-          <Gauge label="Runoff" unit="%" {...ring(now.runoffPct)} range={t.runoffPct} digits={1} trend={trend((c) => c.runoffPct)} href="#chart-runoff" />
+        {/* A flower room shows all eight. An advisory room shows temperature
+            and RH, and any other reading it has entered or has a setpoint for,
+            so a mother room is not a row of six rings that say "No reading". */}
+        <div className={`mt-4 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-4 ${advisory ? "" : "xl:grid-cols-8"}`}>
+          <Gauge label="Temp" unit="°F" {...ring(now.tempF)} range={t.tempF} trend={trend((c) => c.tempF)} href={envCharts ? "#chart-temp" : undefined} />
+          <Gauge label="RH" unit="%" {...ring(now.rh)} range={t.rh} trend={trend((c) => c.rh)} href={envCharts ? "#chart-rh" : undefined} />
+          {(!advisory || now.vpd || t.vpd) && <Gauge label="VPD" unit="kPa" {...ring(now.vpd)} range={t.vpd} digits={2} trend={trend((c) => vpdKpa(c.tempF, c.rh))} href={envCharts ? "#chart-vpd" : undefined} />}
+          {(!advisory || now.co2 || t.co2) && <Gauge label="CO₂" unit="ppm" {...ring(now.co2)} range={t.co2} trend={trend((c) => c.co2)} href={envCharts ? "#chart-co2" : undefined} />}
+          {(!advisory || now.substrateWc) && <Gauge label="Substrate WC" unit="%" {...ring(now.substrateWc)} trend={trend((c) => c.substrateWc)} href={substrate.length ? "#chart-substrate" : undefined} />}
+          {(!advisory || now.substrateEc) && <Gauge label="Substrate EC" unit="mS/cm" {...ring(now.substrateEc)} trend={trend((c) => c.substrateEc)} href={substrate.length ? "#chart-substrate" : undefined} />}
+          {(!advisory || now.runoffEc || t.runoffEcMax !== undefined) && <Gauge label="Runoff EC" unit="mS/cm" {...ring(now.runoffEc)} ceiling={t.runoffEcMax} trend={trend((c) => c.runoffEc)} href={!advisory || any(ec) ? "#chart-ec" : undefined} />}
+          {(!advisory || now.runoffPct) && <Gauge label="Runoff" unit="%" {...ring(now.runoffPct)} range={t.runoffPct} digits={1} trend={trend((c) => c.runoffPct)} href={!advisory || any(runoffPctSeries) ? "#chart-runoff" : undefined} />}
         </div>
       </section>
 
@@ -361,8 +389,18 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
             </Link>
           </div>
           <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5 text-sm">
-            <dt className="text-muted">Day of flower</dt>
-            <dd className="text-bone">{cycle ? `${day ?? 0} of ${total}, flipped ${fmtDay(cycle.flipDate)}` : "No active run"}</dd>
+            {!advisory && (
+              <>
+                <dt className="text-muted">Day of flower</dt>
+                <dd className="text-bone">{cycle ? `${day ?? 0} of ${total}, flipped ${fmtDay(cycle.flipDate)}` : "No active run"}</dd>
+              </>
+            )}
+            {advisory && room.kind === "veg" && room.vegDays > 0 && (
+              <>
+                <dt className="text-muted">Veg duration</dt>
+                <dd className="text-bone">{room.vegDays} days</dd>
+              </>
+            )}
             <dt className="text-muted">Genetics</dt>
             <dd className="text-bone">{cycle?.genetic || room.genetics || "Not recorded"}</dd>
             <dt className="text-muted">Feed EC / pH</dt>
@@ -379,10 +417,19 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
             <dd className="text-bone">{t.tempF[0]} to {t.tempF[1]} °F</dd>
             <dt className="text-muted">Target RH</dt>
             <dd className="text-bone">{t.rh[0]} to {t.rh[1]} %</dd>
-            <dt className="text-muted">P1 timing</dt>
-            <dd className="text-bone">{phaseLine(room.schedule?.p1)}</dd>
-            <dt className="text-muted">P2 timing</dt>
-            <dd className="text-bone">{phaseLine(room.schedule?.p2)}</dd>
+            {/* P1 and P2 are a flower room's steering. An advisory room shows them only when it has them. */}
+            {(!advisory || room.schedule?.p1) && (
+              <>
+                <dt className="text-muted">P1 timing</dt>
+                <dd className="text-bone">{phaseLine(room.schedule?.p1)}</dd>
+              </>
+            )}
+            {(!advisory || room.schedule?.p2) && (
+              <>
+                <dt className="text-muted">P2 timing</dt>
+                <dd className="text-bone">{phaseLine(room.schedule?.p2)}</dd>
+              </>
+            )}
             <dt className="text-muted">Lights</dt>
             <dd className="text-bone">{room.fixtureCount ? `${room.fixtureCount} × ${room.fixtureModel || "fixtures"}` : room.fixtureModel || "Not recorded"}</dd>
             <dt className="text-muted">Substrate</dt>
@@ -455,7 +502,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           </div>
         ) : (
           <p className="card mt-4 px-5 py-4 text-sm text-muted">
-            {room.kind === "flower" ? "The daily list starts when the room has a run on." : "The daily list runs on flower rooms. Scheduled items for this room are below."}
+            {room.kind === "flower" ? "The daily list starts when the room has a run on." : "An advisory room has no daily list. Scheduled items for this room are below."}
             {startForm && !room.archivedAt && (
               <>
                 {" "}
@@ -566,11 +613,15 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           {liveLink("irrigation graphs")}
         </div>
         <div className="card mt-4 p-4 sm:p-5">
-          <ScheduleView room={room} editHref={`${here}/edit#schedule`} />
+          <ScheduleView room={room} editHref={`${here}/edit#schedule`} advisory={advisory} />
         </div>
         {judged !== room && <p className="mt-6 text-xs text-muted">The charts below are the last run's, against the targets the room had when that run ended.</p>}
 
+        {!feedCharts && <p className="card mt-6 px-5 py-4 text-sm text-muted">No feed, runoff or dryback readings entered yet. They are charted here by date once an entry has them.</p>}
+        {feedCharts && advisory && <p className="mt-6 text-xs text-muted">{windowNote}</p>}
+        {feedCharts && (
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          {(!advisory || any(ec)) && (
           <div id="chart-ec" className="card min-w-0 scroll-mt-28 p-4 sm:p-5 lg:col-span-2">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
               <h3 className="text-lg text-bone">
@@ -580,7 +631,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
               <Legend series={ec} />
             </div>
             <div className="mt-3">
-              <LineChart series={ec} height={200} yLabel="mS/cm" marker={day ?? undefined} ariaLabel={`Feed and runoff EC for ${room.name} by flower day`} />
+              <LineChart series={ec} height={200} yLabel="mS/cm" marker={day ?? undefined} ariaLabel={`Feed and runoff EC for ${room.name} by ${advisory ? "date" : "flower day"}`} {...byDate(ec)} />
             </div>
             {charted && lastOfStrain && (
               // mt-3 keeps the link clear of the 44px hit area of "Show the numbers" above it.
@@ -591,22 +642,30 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
               </p>
             )}
           </div>
+          )}
+          {(!advisory || any(runoffPctSeries)) && (
           <div id="chart-runoff" className="card min-w-0 scroll-mt-28 p-4 sm:p-5">
             <h3 className="text-lg text-bone">Runoff %</h3>
             <p className="text-xs text-muted">Target {jt.runoffPct[0]} to {jt.runoffPct[1]}</p>
             <div className="mt-2">
-              <LineChart series={runoffSeries(rs, judged)} width={400} height={240} ariaLabel={`Runoff percentage for ${room.name}`} />
+              <LineChart series={runoffPctSeries} width={400} height={240} ariaLabel={`Runoff percentage for ${room.name}`} {...byDate(runoffPctSeries)} />
             </div>
           </div>
+          )}
+          {(!advisory || any(dryback)) && (
           <div className="card min-w-0 p-4 sm:p-5">
             <h3 className="text-lg text-bone">Dryback %</h3>
             <p className="text-xs text-muted">Growers enter dryback with each day&apos;s readings. The room profile has no dryback target.</p>
             <div className="mt-2">
-              <LineChart series={drybackSeries(rs)} width={400} height={240} marker={day ?? undefined} ariaLabel={`Dryback for ${room.name} by flower day`} />
+              <LineChart series={dryback} width={400} height={240} marker={day ?? undefined} ariaLabel={`Dryback for ${room.name} by ${advisory ? "date" : "flower day"}`} {...byDate(dryback)} />
             </div>
           </div>
+          )}
         </div>
+        )}
 
+        {/* An advisory room shows the zone table once it has a zone read or a sheet photo. */}
+        {(!advisory || zoneEntry || sheets.length > 0) && (
         <div className="card mt-6 p-4 sm:p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="text-lg text-bone">
@@ -678,6 +737,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
             </p>
           )}
         </div>
+        )}
 
         {substrate.map((s, i) => (
           <div key={s.id} id={i === 0 ? "chart-substrate" : undefined} className="card mt-6 scroll-mt-28 p-4 sm:p-5">
@@ -697,23 +757,26 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         </div>
         <p className="mt-2 text-xs text-muted">
           {/* Between runs the charts are the last run's, judged as it ended (withRunTargets), while the profile shows the next run's setpoints. */}
-          {judged !== room ? "From the last run's entries, against the targets the room had when that run ended." : "From the dated entries, against the setpoints on the room profile."} VPD is air VPD worked out from temperature and RH.
+          {judged !== room ? "From the last run's entries, against the targets the room had when that run ended." : advisory ? `${windowNote} Against the setpoints on the room profile.` : "From the dated entries, against the setpoints on the room profile."} VPD is air VPD worked out from temperature and RH.
         </p>
+        {!envCharts && <p className="card mt-4 px-5 py-4 text-sm text-muted">No temperature, RH or CO₂ readings entered yet. They are charted here by date once an entry has them.</p>}
+        {envCharts && (
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           {[
-            { id: "chart-temp", title: "Temperature °F", series: tempSeries(rs, judged), label: `Temperature for ${room.name}` },
-            { id: "chart-rh", title: "RH %", series: rhSeries(rs, judged), label: `Relative humidity for ${room.name}` },
+            { id: "chart-temp", title: "Temperature °F", series: temp, label: `Temperature for ${room.name}` },
+            { id: "chart-rh", title: "RH %", series: rhS, label: `Relative humidity for ${room.name}` },
             { id: "chart-vpd", title: "VPD kPa", series: vpd, label: `Vapour pressure deficit for ${room.name}` },
             { id: "chart-co2", title: "CO₂ ppm", series: co2, label: `Carbon dioxide for ${room.name}` },
           ].map((c) => (
             <div key={c.title} id={c.id} className="card min-w-0 scroll-mt-28 p-4">
               <h3 className="text-sm font-semibold text-bone">{c.title}</h3>
               <div className="mt-2">
-                <LineChart series={c.series} width={400} height={210} marker={day ?? undefined} ariaLabel={c.label} />
+                <LineChart series={c.series} width={400} height={210} marker={day ?? undefined} ariaLabel={c.label} {...byDate(c.series)} />
               </div>
             </div>
           ))}
         </div>
+        )}
         {environment.map((s) => (
           <div key={s.id} className="card mt-6 p-4 sm:p-5">
             <h3 className="text-lg text-bone">Environment sensors</h3>
@@ -766,14 +829,14 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
       <section id="videos" className="mt-12 scroll-mt-28">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-2xl text-bone">Canopy videos and photos</h2>
-          <span className="text-xs text-muted">{charted ? (charted.status === "harvested" ? "Last run, newest first." : "This run, newest first.") : ""}</span>
+          <span className="text-xs text-muted">{advisory ? "Newest first." : charted ? (charted.status === "harvested" ? "Last run, newest first." : "This run, newest first.") : ""}</span>
         </div>
         <div className="mt-3">
           <MediaList
-            entries={runEntries}
-            limit={6}
-            moreHref={charted ? `${runHref(charted.id)}#videos` : undefined}
-            emptyText={charted ? "No canopy video or photo in this run yet. One is attached on the day's entry, under Observations." : "Videos and photos are kept by run, and this room has no run yet."}
+            entries={advisory ? listed : runEntries}
+            limit={advisory ? 12 : 6}
+            moreHref={!advisory && charted ? `${runHref(charted.id)}#videos` : undefined}
+            emptyText={advisory ? "No canopy video or photo yet. One is attached on the day's entry, under Observations." : charted ? "No canopy video or photo in this run yet. One is attached on the day's entry, under Observations." : "Videos and photos are kept by run, and this room has no run yet."}
           />
         </div>
       </section>
@@ -795,7 +858,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           </span>
         </div>
         <div className="mt-3">
-          <EntryLog checkins={listed} timezone={facility.timezone} editBase={entryHref} moreHref={charted ? `${runHref(charted.id)}#entries` : undefined} targets={cycle ? t : undefined} judge={(c) => inThisRun.has(c.id)} />
+          <EntryLog checkins={listed} timezone={facility.timezone} editBase={entryHref} moreHref={charted ? `${runHref(charted.id)}#entries` : undefined} targets={cycle || advisory ? t : undefined} judge={(c) => inThisRun.has(c.id)} />
           {heldBack > 0 && (
             <p className="mt-3 text-xs text-muted">
               Entries from earlier runs are kept with their run.{" "}
@@ -804,11 +867,18 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
               </a>
             </p>
           )}
+          {advisory && latest && (
+            <p className="mt-3 text-xs text-muted">
+              Last entry {fmtWhen(latest.at, facility.timezone)} by the {latest.submittedBy === "rgs" ? "consultant" : "grower"}.
+            </p>
+          )}
         </div>
       </section>
 
-      {/* ── The run ── */}
-      <section id="run" className="mt-12 grid scroll-mt-28 gap-6 lg:grid-cols-2">
+      {/* ── The run ── An advisory room has no run. One that was a flower room once keeps its past runs. */}
+      {(!advisory || past.length > 0) && (
+      <section id="run" className={`mt-12 grid scroll-mt-28 gap-6 ${advisory ? "" : "lg:grid-cols-2"}`}>
+        {!advisory && (
         <div className="card p-5">
           <h2 className="eyebrow">Current run</h2>
           {savedText && (
@@ -905,6 +975,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
             </>
           )}
         </div>
+        )}
 
         <div className="card p-5">
           <h2 className="eyebrow">Past runs</h2>
@@ -922,7 +993,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
               </li>
             ))}
           </ul>
-          {latest && (
+          {latest && !advisory && (
             <p className="mt-4 border-t border-line pt-3 text-xs text-muted">
               Last entry {fmtWhen(latest.at, facility.timezone)} by the {latest.submittedBy === "rgs" ? "consultant" : "grower"}.
             </p>
@@ -937,6 +1008,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           )}
         </div>
       </section>
+      )}
     </Shell>
   );
 }
