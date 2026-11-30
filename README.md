@@ -511,17 +511,20 @@ flipped late, two weeks of weekday entries with photos, a sheet photo, a canopy
 video, a sensor export, calendar items, two call notes, an approved report, a
 draft and an inquiry. This version then opened every page over that data as the
 consultant and as the grower at 390 and 1440, 142 page loads with nothing
-thrown, and saved every form once (41 steps). The live code then opened all 146
-pages again over what this version had written. The scripted walks of the day
-before were run again (57, 19 and 14 checks), with each expectation that was
-changed on purpose noted in the copy. Tabbing through every grower page at 390
-and 1440 never left focus under the header, the open-today line or the entry's
-save bar. Taking the sign-in cookie away between typing and Save, on the entry
-form and on a call note, brought the typed words back after signing in. A
-facility on Pacific/Kiritimati showed its own day, Sunday while Michigan was on
-Saturday, on Home, the entry form and the open-today line at 390. Nothing here
-was tried on a real phone or on the live site, and no browser other than
-Chromium was used.
+thrown, and saved every form once (41 steps). The live code then opened every
+page again over what this version had written, 146 page loads with nothing
+thrown. The scripted walks of the day before were run again (57, 19 and 14
+checks), with each expectation that was changed on purpose noted in the copy.
+Tabbing through every grower page at 390 and 1440 never left focus under the
+header, the open-today line or the entry's save bar. Taking the sign-in cookie
+away between typing and Save, on the entry form and on a call note, brought the
+typed words back after signing in. A facility on Pacific/Kiritimati was walked
+at 390 as its grower on a Monday morning in Michigan, when its own clock was on
+Tuesday. Home, the entry form and the open-today line were on its Tuesday, one
+save ticked the five lines the entry answers, and the Monday left empty read as
+missed on Home, on the room and on the consultant home. Nothing here was tried
+on a real phone or on the live site, and no browser other than Chromium was
+used.
 
 ## The Aroya reference (2026-11-16, later the same day)
 
