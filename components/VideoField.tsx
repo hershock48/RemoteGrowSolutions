@@ -204,6 +204,7 @@ export default function VideoField({
     const f = input.current?.files?.[0];
     if (f) void send(f);
     // Once, for what the page was drawn with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on purpose
   }, []);
 
   // Leaving the page kills an upload. A tap inside the site does not (the

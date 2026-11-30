@@ -118,6 +118,7 @@ function Keeper({ id, storage = "session", done = false, typedOnly = false, save
     if (p === "restore") putBack(form, copy);
     else if (p === "offer") setSay({ kind: "offer", at: copy.at, files: noun(form, copy.files) });
     // putBack and formOf only read refs and the props listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see the line above
   }, [id, storage, refused, done, offerUnsent]);
 
   // Typing keeps a copy; sending marks it sent.
@@ -192,6 +193,7 @@ function Keeper({ id, storage = "session", done = false, typedOnly = false, save
       }
     }
     was.current = pending;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- putBack and formOf only read refs and the props listed
   }, [pending, id, storage, savedElsewhere]);
 
   const offered = () => {

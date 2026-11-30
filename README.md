@@ -590,6 +590,27 @@ page and the entry log, and the export send with and without a file. The
 58-check walk of the earlier round ran clean apart from one check of its own
 that reads a date out of the "Entered" line.
 
+**A second look the same day** found two faults in the advisory page and
+fixed them. A room that was a flower room once has past runs, and its page
+took the newest of them for the run it was charting: the charts were headed
+"last run", judged by that run's targets, and that run's exports were drawn on
+a flower-day axis. An advisory room now charts no run, and entries filed under
+a past run stay with that run's page. And text put back into a box behind the
+shut fold could be saved unseen, so the fold opens when a box inside it is
+filled. Checked in a browser: the fold on a put-back and on a bad number at
+Save, and a room changed to veg mid-run, before and after its run was closed.
+
+**`npm run lint` exists.** It checks React's two hook rules over every
+component and fails on a warning (`eslint.config.mjs` says why it is that
+small). Nothing had ever checked the entry form, KeepTyped or the video box
+for them. The first run found no hook called out of order. It found eight
+effects that leave something out of their dependency list. Each was read:
+all eight are deliberate (run once, or read a ref), and each now carries a
+line saying so. ESLint and its two helpers are development dependencies only.
+
+`.env.example` now lists `RGS_SECRET_KEY`, which the table under Environment
+had and the example file did not.
+
 ## The Aroya reference (2026-11-16, later the same day)
 
 Jake: Aroya's customer interface is the reference for presenting a profile

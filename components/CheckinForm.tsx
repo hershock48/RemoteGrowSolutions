@@ -85,6 +85,14 @@ function Fold({ when, open, children }: { when: boolean; open: boolean; children
       onInvalidCapture={(e) => {
         e.currentTarget.open = true;
       }}
+      // Nobody can type in a shut fold, so a box changing in one is the form
+      // putting kept text back (KeepTyped). Open it, so what will be saved is on screen.
+      onInput={(e) => {
+        if (!e.currentTarget.open) e.currentTarget.open = true;
+      }}
+      onChange={(e) => {
+        if (!e.currentTarget.open) e.currentTarget.open = true;
+      }}
     >
       <summary className="card flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 px-5 py-3 text-sm font-semibold text-bone [&::-webkit-details-marker]:hidden">
         <span>
@@ -310,6 +318,7 @@ export default function CheckinForm({
   useEffect(() => {
     // The day rides along, as on the server's own landing, so a day caught up later is named there (the room page names it only when it is before today).
     if (after === "on" && !typedSince.current) router.push(`${roomHref}?saved=checkin&day=${day}#tasks`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the upload settles; the room, the day and the router do not change while this form is on screen
   }, [after]);
 
   // A photo the server left off is no use still picked: the next save would send it again.
@@ -334,6 +343,7 @@ export default function CheckinForm({
     if (sheet instanceof HTMLInputElement && sheet.files?.length) void pick(sheet, setSheetNote, setSheetPick);
     for (const el of Array.from(form.querySelectorAll<HTMLInputElement>("input[data-reading]"))) if (el.value) check(el, "error");
     // Once, for what the page was drawn with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on purpose
   }, []);
 
   /* ---------------- the live runoff figure ---------------- */

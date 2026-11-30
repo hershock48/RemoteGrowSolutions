@@ -119,9 +119,6 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
   // The run's own length, from its planned harvest: "Day 62 of 77", not "of 63".
   const total = cycle ? runDays(room, cycle) : room.flowerDays;
   const past = cycles.filter((c) => c.roomId === room.id && c.status === "harvested").sort((a, b) => (b.harvestedOn ?? "").localeCompare(a.harvestedOn ?? ""));
-  // Charts follow the active run; with none, the last finished one, so a
-  // room between runs still shows what happened.
-  const charted = cycle ?? past[0] ?? null;
   /* A veg, mother or clone room keeps no runs (README: advisory, entries when
      there is something to report). Its page drops what only a run has, and
      its charts are drawn by date. Until 2026-11-30 it wore the flower room's
@@ -130,8 +127,16 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
      was a flower room once and still has a run on keeps the flower page, so
      that run can be closed. */
   const advisory = room.kind !== "flower" && !cycle;
-  const windowFrom = advisory ? datedFrom(checkins) : null;
-  const rs = advisory ? (windowFrom ? datedReadings(checkins, windowFrom) : []) : charted ? runReadings(checkins, charted) : [];
+  // Charts follow the active run; with none, the last finished one, so a
+  // room between runs still shows what happened. An advisory room charts no
+  // run: one that was a flower room once would otherwise head its charts
+  // "last run", judge them by that run's targets and put that run's exports
+  // on a flower-day axis (found on the double check of 2026-11-30).
+  const charted = advisory ? null : (cycle ?? past[0] ?? null);
+  // Its own entries: those filed under a past run stay with that run's page.
+  const own = advisory ? checkins.filter((c) => !c.cycleId || !past.some((p) => p.id === c.cycleId)) : checkins;
+  const windowFrom = advisory ? datedFrom(own) : null;
+  const rs = advisory ? (windowFrom ? datedReadings(own, windowFrom) : []) : charted ? runReadings(checkins, charted) : [];
   // The x axis of those charts: days since the window's first day, said as dates.
   const dateOf = (x: number) => (windowFrom ? fmtDay(addDays(windowFrom, Math.round(x))) : "");
   const byDate = (series: Series[]) => (advisory && windowFrom ? { xLabel: "Date", xTicks: dateTicks(xDomain(series.filter((q) => q.points.length)), dateOf), xWords: dateOf, tableStep: 1 } : {});

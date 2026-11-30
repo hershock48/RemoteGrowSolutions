@@ -43,6 +43,7 @@ export default function Notice({ tone = "ok", className = "", children }: { tone
     });
     return () => cancelAnimationFrame(frame);
     // On first render only: a notice that stays on screen does not pull the page back to itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see the line above
   }, []);
 
   return (

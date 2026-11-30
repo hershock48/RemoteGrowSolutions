@@ -43,6 +43,7 @@ export default function NewPasscode({ invalid, describedBy, minLength }: { inval
     };
     f.addEventListener("submit", onSend);
     return () => f.removeEventListener("submit", onSend);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once; form and box find the elements through a ref each time they are called
   }, []);
 
   // A refused form gets the passcode back: when the page is drawn, and when a
@@ -51,6 +52,7 @@ export default function NewPasscode({ invalid, describedBy, minLength }: { inval
     if (pending || !new URLSearchParams(window.location.search).get("err")) return;
     const held = heldPasscode();
     if (held && !box()?.value) put(held);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when a send ends; box and put find the element through a ref each time they are called
   }, [pending]);
 
   return (
