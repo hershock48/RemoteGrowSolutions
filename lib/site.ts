@@ -30,6 +30,14 @@ export const SITE = {
   timezone: "America/Detroit",
 } as const;
 
+/**
+ * The picture a pasted link shows, app/opengraph-image.png, drawn from the app
+ * by scripts/og-card.mjs. The layout and the home page pick the file up on
+ * their own. A page with its own openGraph block outside the home page drops
+ * it, so /pricing and /calculator name it.
+ */
+export const OG_IMAGE = { url: "/opengraph-image.png", width: 1200, height: 630, alt: "MI-Gas Mgmt: your flower rooms, reviewed every week." };
+
 export const INCLUDED = [
   {
     name: "Daily data from every room",

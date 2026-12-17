@@ -813,8 +813,9 @@ See `.env.example`. Three values, all set by Kevin in the Vercel dashboard:
 - Billing. His notes assume Stripe subscriptions; Stripe's restricted list
   covers cultivation education, and this is cultivation management. Settle
   the processor before designing the billing layer. Nothing here takes money.
-- Whether the public pages should carry an `og:image` and structured data
-  (they are a front door, not a pitch).
+- Whether the public pages should carry structured data (they are a front door,
+  not a pitch), and when they may show in Google: `next.config.ts` keeps
+  `mgmt.mi-gas.net` and every vercel.app host out of it.
 
 ## What is not built
 
@@ -850,7 +851,7 @@ both set and every gated route re-run; the record below is from that run.
 - [x] Keyboard: focus visible everywhere, skip link first in tab order.
 - [x] LCP, CLS and the JavaScript budget, measured with `perf-check.mjs` on the throttled mobile profile: LCP 772 to 984 ms, CLS under 0.02, JavaScript 141 KB on the public routes and 145 KB on the gated ones, every route inside the 150 KB budget. Measured again on 2026-11-28 after the audit's fixes, the public routes load 147 to 150 KB, `/admin/login` 148 KB, and the grower's pages and the consultant home 140 to 149 KB. Two routes are over the budget, `/login` at 151 KB and the day's entry form at 155 KB.
 - [x] Every route has its own title; the public three have their own descriptions.
-- [ ] `og:image`: none. Open with Jake.
+- [x] `og:image`: `app/opengraph-image.png` since 2026-12-17, asked for by Kevin. Drawn from the app's own room drawing and dials by `scripts/og-card.mjs`; run that again when the name changes.
 - [x] Canonical and sitemap point at `mi-gasmgmt.vercel.app` (since 2026-12-17); `robots.ts` disallows the gated trees; vercel.app hosts are `noindex` by header.
 - [x] Favicon: the MI Gas mark (`app/icon.svg`, `app/apple-icon.png`), since RGS is his.
 - [x] HTTPS on Vercel by default.

@@ -5,9 +5,10 @@ import type { NextConfig } from "next";
  * domain of its own). There is no pitch/demo split here: the public pages ARE
  * the product's front door, and everything behind a login is noindexed by its
  * own layout. Any vercel.app preview is still noindex, same as every other
- * Glazed Web build.
+ * Glazed Web build. So is mgmt.mi-gas.net, since co-management is hidden on
+ * mi-gas.net on Jake's say-so; take it out of the list when he wants it found.
  */
-const PREVIEW_HOSTS = "([a-z0-9-]+\\.vercel\\.app)";
+const PREVIEW_HOSTS = "([a-z0-9-]+\\.vercel\\.app|mgmt\\.mi-gas\\.net)";
 
 /**
  * Only directives that cannot break a script, a style or an upload. There is

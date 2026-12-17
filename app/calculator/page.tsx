@@ -3,7 +3,7 @@ import Link from "next/link";
 import Nav from "@/components/Nav";
 import Footer from "@/components/Footer";
 import Calculator from "@/components/Calculator";
-import { SITE } from "@/lib/site";
+import { OG_IMAGE, SITE } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Irrigation and runoff calculator",
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
     "Shot volume, daily feed volume, runoff percentage and net input from your emitter count, flow rate, shot length and shots per day. Free to use.",
   // Its own address for a shared link. Title and description come from the lines above.
   alternates: { canonical: "/calculator" },
-  openGraph: { type: "website", siteName: SITE.name, url: "/calculator" },
+  openGraph: { type: "website", siteName: SITE.name, url: "/calculator", images: [OG_IMAGE] },
 };
 
 export default function CalculatorPage() {

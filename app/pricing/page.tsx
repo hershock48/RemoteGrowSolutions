@@ -5,7 +5,7 @@ import Footer from "@/components/Footer";
 import Estimator from "@/components/Estimator";
 import TierCards from "@/components/TierCards";
 import { EXPANSION_ALLOWANCE, POLICIES, TIERS, usd } from "@/lib/pricing";
-import { SITE } from "@/lib/site";
+import { OG_IMAGE, SITE } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Pricing",
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     "Four subscription tiers from $2,000 to $8,000 a month, set by flowering light count or flower room count, whichever lands higher.",
   // Its own address for a shared link. Title and description come from the lines above.
   alternates: { canonical: "/pricing" },
-  openGraph: { type: "website", siteName: SITE.name, url: "/pricing" },
+  openGraph: { type: "website", siteName: SITE.name, url: "/pricing", images: [OG_IMAGE] },
 };
 
 export default function Pricing() {
