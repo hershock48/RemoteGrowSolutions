@@ -1,10 +1,12 @@
-# MI-Gas x Plantsman Management
+# MI-Gas Mgmt
 
-Named Remote Grow Solutions (RGS) until 2026-11-16, when Jake renamed it. The
-new name is in `lib/site.ts` and on every screen a customer reads. The
-repository, the vercel.app address, the `RGS_` environment variables and the
-`rgs` viewer in the code keep the old initials; renaming a host or a variable
-is Kevin's to do, with a redeploy.
+Named Remote Grow Solutions (RGS) until 2026-11-16, then MI-Gas x Plantsman
+Management until 2026-12-17, when Jake asked for "mi-gasmgmt". The name is in
+`lib/site.ts` and on every screen a customer reads. It lives at
+`https://mi-gasmgmt.vercel.app`; `remotegrowsolutions.vercel.app` still
+answers, so older links work. The repository, the `RGS_` environment variables
+and the `rgs` viewer in the code keep the old initials; renaming a variable is
+Kevin's to do, with a redeploy.
 
 The operating system behind Jake's second business: subscription cultivation
 management for commercial grows, run remotely. Growers enter every flower
@@ -793,7 +795,7 @@ See `.env.example`. Three values, all set by Kevin in the Vercel dashboard:
 ## Open with Jake
 
 - `SITE.email` is a PLACEHOLDER. Which mailbox receives inquiries.
-- The host. `rgs.glazedweb.com` until he names one.
+- The host. `mi-gasmgmt.vercel.app` until he names a domain. `rgs.glazedweb.com`, named here before, was never attached.
 - The tier prices are his starting numbers, flagged as unvalidated in his own
   notes. The profile page shows the tier each facility lands in.
 - Onboarding fee for complex facilities, and the three-month minimum: both
@@ -848,7 +850,7 @@ both set and every gated route re-run; the record below is from that run.
 - [x] LCP, CLS and the JavaScript budget, measured with `perf-check.mjs` on the throttled mobile profile: LCP 772 to 984 ms, CLS under 0.02, JavaScript 141 KB on the public routes and 145 KB on the gated ones, every route inside the 150 KB budget. Measured again on 2026-11-28 after the audit's fixes, the public routes load 147 to 150 KB, `/admin/login` 148 KB, and the grower's pages and the consultant home 140 to 149 KB. Two routes are over the budget, `/login` at 151 KB and the day's entry form at 155 KB.
 - [x] Every route has its own title; the public three have their own descriptions.
 - [ ] `og:image`: none. Open with Jake.
-- [x] Canonical and sitemap point at `rgs.glazedweb.com`; `robots.ts` disallows the gated trees; vercel.app hosts are `noindex` by header.
+- [x] Canonical and sitemap point at `mi-gasmgmt.vercel.app` (since 2026-12-17); `robots.ts` disallows the gated trees; vercel.app hosts are `noindex` by header.
 - [x] Favicon: the MI Gas mark (`app/icon.svg`, `app/apple-icon.png`), since RGS is his.
 - [x] HTTPS on Vercel by default.
 - [x] `npm audit --omit=dev` reviewed 2026-11-04: four "high" entries, all one advisory (zod memory exhaustion on oversized collections, GHSA-mrhx-c7xc-m3w5) reached only through `@vercel/blob`'s OIDC config dependency. This app never hands user input to zod and never uses the OIDC path; the only fix npm offers is a downgrade of the Blob SDK. Left as is, re-check when `@vercel/blob` moves past it.

@@ -10,18 +10,18 @@
  */
 
 /**
- * THE NAME. Jake renamed the product on 2026-11-16: "MI-Gas x Plantsman
- * Management instead of RGS", spelled as he wrote it. It was Remote Grow
- * Solutions (RGS) from its first build on 2026-11-04. The repository, the
- * vercel.app address, the RGS_ environment variables and the "rgs" viewer in
- * the code keep the old initials: none of them is read by a customer, and
- * renaming a host or a variable is a change Kevin makes, with a redeploy.
+ * THE NAME. "MI-Gas Mgmt" since 2026-12-17: Jake asked, through Kevin, for
+ * "mi-gasmgmt". It was Remote Grow Solutions (RGS) from its first build on
+ * 2026-11-04 and MI-Gas x Plantsman Management from 2026-11-16. The address
+ * moved with it, and remotegrowsolutions.vercel.app still answers. The
+ * repository, the RGS_ environment variables and the "rgs" viewer in the code
+ * keep the old initials: none of them is read by a customer.
  */
 export const SITE = {
-  name: "MI-Gas x Plantsman Management",
-  short: "MI-Gas x Plantsman",
+  name: "MI-Gas Mgmt",
+  short: "MI-Gas Mgmt",
   tagline: "Weekly cultivation management for commercial grows, run remotely",
-  url: "https://rgs.glazedweb.com",
+  url: "https://mi-gasmgmt.vercel.app",
   /** PLACEHOLDER: the mailbox that receives inquiries. */
   email: "PLACEHOLDER@mi-gas.net",
   owner: "Jake",

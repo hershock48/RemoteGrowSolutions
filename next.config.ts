@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 /**
- * Remote Grow Solutions runs on its own host (rgs.glazedweb.com until it has a
+ * MI-Gas Mgmt runs on its own host (mi-gasmgmt.vercel.app until it has a
  * domain of its own). There is no pitch/demo split here: the public pages ARE
  * the product's front door, and everything behind a login is noindexed by its
  * own layout. Any vercel.app preview is still noindex, same as every other

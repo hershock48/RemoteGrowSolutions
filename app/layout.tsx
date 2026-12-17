@@ -15,8 +15,8 @@ const sans = Inter({ subsets: ["latin"], variable: "--font-sans", display: "swap
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
   // A page names itself first, then what it belongs to, and the template
-  // adds the product once: "Flower 02 · Northstar Cultivation · MI-Gas x
-  // Plantsman". The default is the home page's own title.
+  // adds the product once: "Flower 02 · Northstar Cultivation · MI-Gas
+  // Mgmt". The default is the home page's own title.
   title: { default: `${SITE.name} · ${SITE.tagline}`, template: `%s · ${SITE.short}` },
   description:
     "Subscription cultivation management for commercial grows: daily data from every flower room, scheduled calls, a weekly report and exception-based review of every room.",
