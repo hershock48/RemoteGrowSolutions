@@ -3,8 +3,9 @@
 Named Remote Grow Solutions (RGS) until 2026-11-16, then MI-Gas x Plantsman
 Management until 2026-12-17, when Jake asked for "mi-gasmgmt". The name is in
 `lib/site.ts` and on every screen a customer reads. It lives at
-`https://mi-gasmgmt.vercel.app`; `remotegrowsolutions.vercel.app` still
-answers, so older links work. The repository, the `RGS_` environment variables
+`https://mi-gasmgmt.vercel.app`; `remotegrowsolutions.vercel.app` forwards
+there (`next.config.ts`), so older links work. A sign-in does not carry over
+from the old address, so each person signs in once more. The repository, the `RGS_` environment variables
 and the `rgs` viewer in the code keep the old initials; renaming a variable is
 Kevin's to do, with a redeploy.
 

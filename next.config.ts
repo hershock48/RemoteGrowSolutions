@@ -39,6 +39,24 @@ const nextConfig: NextConfig = {
   // 3 MB). It was 5 MB until 2026-11-30, which only held on a laptop: between
   // 4.5 and 5 MB the live site answered with the hosting's own error page.
   experimental: { serverActions: { bodySizeLimit: 4_450_000 } },
+  /**
+   * The first address, from when this was Remote Grow Solutions, forwards to
+   * the new one (2026-12-17). Left alone there: /api, because the storage
+   * host's upload callback goes to the project's own vercel.app address and
+   * does not follow a redirect; /_next and a form sent from a page that was
+   * already open, so a grower in the middle of an entry does not lose it.
+   */
+  async redirects() {
+    return [
+      {
+        source: "/:path((?!api/|_next/).*)",
+        has: [{ type: "host", value: "remotegrowsolutions.vercel.app" }],
+        missing: [{ type: "header", key: "next-action" }],
+        destination: "https://mi-gasmgmt.vercel.app/:path",
+        permanent: false,
+      },
+    ];
+  },
   async headers() {
     return [
       {

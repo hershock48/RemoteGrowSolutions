@@ -13,7 +13,7 @@
  * THE NAME. "MI-Gas Mgmt" since 2026-12-17: Jake asked, through Kevin, for
  * "mi-gasmgmt". It was Remote Grow Solutions (RGS) from its first build on
  * 2026-11-04 and MI-Gas x Plantsman Management from 2026-11-16. The address
- * moved with it, and remotegrowsolutions.vercel.app still answers. The
+ * moved with it, and remotegrowsolutions.vercel.app forwards to it. The
  * repository, the RGS_ environment variables and the "rgs" viewer in the code
  * keep the old initials: none of them is read by a customer.
  */
