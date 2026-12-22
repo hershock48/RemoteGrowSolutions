@@ -267,16 +267,51 @@ export async function seedDemo(q: Querier, today: string, { leads = true }: { le
     const dow = new Date(`${day}T00:00:00Z`).getUTCDay();
     return dow >= 1 && dow <= 5;
   };
+  // Whether room i has an entry `back` days ago, and its flower day when it has.
+  const entered = (i: number, back: number): number | null => {
+    const day = addDays(today, -back);
+    if (!isWeekday(day)) return null;
+    if (i === 3 && back < 6) return null; // Flower 04 goes quiet.
+    if (i === 2 && back === 0) return null; // Flower 03 has not started today.
+    return flowerDay(cycles[i].flipDate, day);
+  };
   for (let i = 0; i < 4; i++) {
     const room = rooms[i];
     const cycle = cycles[i];
     for (let back = 21; back >= 0; back--) {
       const day = addDays(today, -back);
-      if (!isWeekday(day)) continue;
-      if (i === 3 && back < 6) continue; // Flower 04 goes quiet.
-      if (i === 2 && back === 0) continue; // Flower 03 has not started today.
-      const fd = flowerDay(cycle.flipDate, day);
+      const fd = entered(i, back);
       if (fd === null) continue;
+      // The consultant's review (lib/review.ts). Each room's newest two
+      // entries are still in his queue; every older one is marked. On
+      // Flower 02 the fourth newest carries an action still with the grower
+      // and the sixth newest one that is done, so the demo shows all four
+      // states whatever day it is loaded.
+      let newer = 0;
+      for (let b = back - 1; b >= 0; b--) if (entered(i, b) !== null) newer++;
+      const at = Date.parse(`${day}T13:30:00Z`) + i * 600_000;
+      let review: Checkin["review"] = newer >= 2 ? { at: at + 5 * 3_600_000 } : undefined;
+      const assign = i === 1 && newer === 3 ? { title: "Check the drippers on bench 3 for clogs", due: addDays(today, 1), done: false } : i === 1 && newer === 5 ? { title: "Recalibrate the runoff EC pen", due: addDays(day, 1), done: true } : null;
+      if (review && assign) {
+        const item: CalEvent = {
+          id: idOf("rv"),
+          facilityId: facility.id,
+          roomId: room.id,
+          cycleId: cycle.id,
+          date: assign.due,
+          title: assign.title,
+          kind: "task",
+          owner: "client",
+          source: "review",
+          checkinId: `chk_demo${i + 1}_${day.replace(/-/g, "")}`,
+          doneAt: assign.done ? Date.parse(`${assign.due}T20:00:00Z`) : undefined,
+          doneBy: assign.done ? "client" : undefined,
+          createdBy: "rgs",
+          createdAt: review.at,
+        };
+        await q.query(`INSERT INTO events (id, facility_id, date, data) VALUES ($1, $2, $3, $4::jsonb)`, [item.id, item.facilityId, item.date, j(item)]);
+        review = { ...review, note: assign.done ? "Runoff EC reads high against the feed. Rule the pen out first." : "Zone 3 runoff is well under the others.", actionId: item.id };
+      }
       // Flower 01 carries late-flower setpoints, so its readings turn late
       // from day 36: the weeks a report covers then read inside them, as
       // the report's note says. The other rooms never reach day 46 here.
@@ -297,7 +332,7 @@ export async function seedDemo(q: Querier, today: string, { leads = true }: { le
         facilityId: facility.id,
         roomId: room.id,
         cycleId: cycle.id,
-        at: Date.parse(`${day}T13:30:00Z`) + i * 600_000,
+        at,
         day,
         dayOfFlower: fd,
         tempF: rnd(77, 81),
@@ -315,6 +350,7 @@ export async function seedDemo(q: Querier, today: string, { leads = true }: { le
         substrateWc: partial ? undefined : late ? rnd(42, 50, 0) : rnd(55, 62, 0),
         substrateEc: partial ? undefined : Math.round((feedEc * 1.4 + ecDrift) * 100) / 100,
         dryback: partial ? undefined : late ? rnd(14, 20, 0) : rnd(8, 12, 0),
+        review,
         observations: partial ? "" : back === 7 && i === 1 ? "Slight tip burn on the two benches nearest the door." : back === 2 && i === 0 ? "Fade starting on the GMO, on schedule." : NOTES[(back + i) % NOTES.length],
         submittedBy: "client",
       };

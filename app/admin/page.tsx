@@ -11,6 +11,7 @@ import { byNeed, callLine, cardTone, lastEntryLine, mailHref, plural, reportLine
 import { DEMO_PASSCODE, DEMO_SLUG, isDemoFacility } from "@/lib/demo";
 import { loadBoards, requireAdmin } from "@/lib/load";
 import { nowOf, runEntries } from "@/lib/now";
+import { REVIEW_WINDOW_DAYS, reviewCounts, reviewLine } from "@/lib/review";
 import { store } from "@/lib/store";
 import { addDays, fmtStamp, todayIn, weekStart } from "@/lib/dates";
 import { quote, usd } from "@/lib/pricing";
@@ -39,7 +40,27 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
   const facilities = await store.listFacilities();
   // The earliest week a card can ask a report about: the last full week, in the zone furthest behind.
   const since = facilities.map((f) => weekStart(addDays(todayIn(f.timezone), -7))).sort()[0] ?? "9999-12-31";
-  const [boards, calls, reports, inquiries] = await Promise.all([loadBoards(facilities), store.latestCallOfAll(), store.reportsOfAllSince(since), store.inquiries()]);
+  // The earliest day a review queue reaches (lib/review.ts), in the zone furthest behind.
+  const queueFrom = facilities.map((f) => addDays(todayIn(f.timezone), -REVIEW_WINDOW_DAYS)).sort()[0] ?? "9999-12-31";
+  const [boards, calls, reports, inquiries, recent, assigned] = await Promise.all([
+    loadBoards(facilities),
+    store.latestCallOfAll(),
+    store.reportsOfAllSince(since),
+    store.inquiries(),
+    store.checkinsOfAllSince(queueFrom),
+    store.openReviewActionsOfAll(),
+  ]);
+  const reviewOf = new Map(
+    boards.map((b) => [
+      b.facility.id,
+      reviewCounts(
+        recent.filter((c) => c.facilityId === b.facility.id),
+        assigned.filter((e) => e.facilityId === b.facility.id),
+        b.today
+      ),
+    ])
+  );
+  const toReviewAll = [...reviewOf.values()].reduce((n, c) => n + c.unreviewed, 0);
   const cards = byNeed(boards.map((b) => ({ ...b, name: b.facility.name, summary: b.d.summary })));
   const demo = facilities.find((f) => f.slug === DEMO_SLUG);
   const open = inquiries.filter((i) => i.status === "new" || i.status === "contacted");
@@ -65,6 +86,11 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
             <h1 className="mt-2 text-3xl sm:text-4xl">
               {facilities.length} facilit{facilities.length === 1 ? "y" : "ies"}, {totalFlags} room{totalFlags === 1 ? "" : "s"} flagged
             </h1>
+            <p className="mt-1 text-sm">
+              <Link href="/admin/review" className="inline-block py-1 font-semibold text-flare underline underline-offset-2 hover:text-bone">
+                {toReviewAll ? `${plural(toReviewAll, "entry", "entries")} to review` : "Review queue: nothing waiting"}
+              </Link>
+            </p>
             {fresh > 0 && (
               <p className="mt-1 text-sm">
                 <a href="#inquiries" className="inline-block py-1 font-semibold text-flare underline underline-offset-2 hover:text-bone">
@@ -183,6 +209,11 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
                 )}
                 <div className="mt-3 text-xs text-muted">
                   <p>{lastEntryLine(d.rooms.flatMap((r) => d.recent.get(r.id) ?? []), today)}</p>
+                  <p>
+                    <Link href={`/admin/review#${f.slug}`} className={`inline-block py-1 hover:text-bone ${reviewOf.get(f.id)?.unreviewed ? "font-semibold text-bone" : ""}`}>
+                      {reviewLine(reviewOf.get(f.id) ?? { unreviewed: 0, waiting: 0, overdue: 0 })}
+                    </Link>
+                  </p>
                   <p>
                     <Link href={`/f/${f.slug}/notes`} className="inline-block py-1 hover:text-bone">
                       {callLine(

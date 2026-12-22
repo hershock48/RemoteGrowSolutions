@@ -15,6 +15,7 @@ import { once } from "@/lib/once";
 import { colsOfKind, EXPORT_MAX_BYTES, parseSensorCsv, PASTE_MAX_CHARS } from "@/lib/sensorcsv";
 import { loadDashboard } from "@/lib/load";
 import { draftReport, draftWeekFor, reportLines, sameWords } from "@/lib/report";
+import { REVIEW_WINDOW_DAYS, toReview } from "@/lib/review";
 import { dayOf } from "@/lib/rules";
 import { checkRun, holdsNothing, overlapping, refile, reopenable, sameDays, type RunErr } from "@/lib/runs";
 import { exportsForRoom, exportsOfRun, runReadings } from "@/lib/series";
@@ -558,6 +559,9 @@ export async function saveCheckin(fd: FormData): Promise<void> {
     videoUrl: existing?.videoUrl,
     sheetUrl: keepsSheet ? existing?.sheetUrl : undefined,
     submittedBy: viewer,
+    // The consultant's review stays on the entry. A grower's save after it
+    // is newer than it, which puts the entry back in his queue (lib/review.ts).
+    review: existing?.review,
   };
 
   // The canopy photo and the photo of the paper runoff sheet ride to Vercel
@@ -1023,6 +1027,69 @@ export async function deleteEvent(fd: FormData): Promise<void> {
   if (e && e.facilityId === facility.id) await store.deleteEvent(e.id);
   revalidatePath(base, "layout");
   redirect(safePath(str(fd, "back", 200), base));
+}
+
+/* ------------------------------ review ------------------------------ */
+
+/**
+ * The consultant marks an entry reviewed (lib/review.ts), with a note for the
+ * grower if he wrote one and an action if he assigned one. The action is a
+ * calendar item for the entry's room, the grower's to do, so it shows on the
+ * room's Tasks tab, the calendar and the weekly report with everything else,
+ * and ticking it there is what resolves it. Marking an entry again keeps the
+ * action it already has unless a new one is typed.
+ */
+export async function reviewEntry(fd: FormData): Promise<void> {
+  const { facility, today } = await gateAdmin(str(fd, "slug", 40));
+  const base = `/f/${facility.slug}`;
+  const back = safePath(str(fd, "back", 200), "/admin/review");
+  const c = await store.checkin(str(fd, "id", 120));
+  if (!c || c.facilityId !== facility.id) redirect(back);
+  const note = str(fd, "note", 300);
+  const action = str(fd, "action", 120);
+  const due = str(fd, "due", 10);
+  let actionId = c.review?.actionId;
+  if (action) {
+    // A second press of the same send assigns the action once.
+    if (!(await once(fd.get("once")))) redirect(back);
+    const e: CalEvent = {
+      id: newId("ev"),
+      facilityId: facility.id,
+      roomId: c.roomId,
+      cycleId: c.cycleId,
+      date: inCalendarYears(due) ? due : today,
+      title: action,
+      kind: "task",
+      owner: "client",
+      source: "review",
+      checkinId: c.id,
+      createdBy: "rgs",
+      createdAt: Date.now(),
+    };
+    await store.saveEvent(e);
+    actionId = e.id;
+  }
+  // The entry's own save time is left alone: only the grower saving it again makes it newer than the review.
+  c.review = { at: Date.now(), ...(note ? { note } : {}), ...(actionId ? { actionId } : {}) };
+  await store.saveCheckin(c);
+  revalidatePath(base, "layout");
+  revalidatePath("/admin", "layout");
+  redirect(back);
+}
+
+/** Every entry of one facility still waiting in the queue, marked reviewed in one press. Notes and actions are for one entry at a time. */
+export async function reviewAll(fd: FormData): Promise<void> {
+  const { facility, today } = await gateAdmin(str(fd, "slug", 40));
+  const back = safePath(str(fd, "back", 200), "/admin/review");
+  const waiting = toReview(await store.checkinsBetween(facility.id, addDays(today, -REVIEW_WINDOW_DAYS), today), today);
+  const at = Date.now();
+  for (const c of waiting) {
+    c.review = { at, ...(c.review?.actionId ? { actionId: c.review.actionId } : {}) };
+    await store.saveCheckin(c);
+  }
+  revalidatePath(`/f/${facility.slug}`, "layout");
+  revalidatePath("/admin", "layout");
+  redirect(back);
 }
 
 /* ------------------------------ profile ------------------------------ */

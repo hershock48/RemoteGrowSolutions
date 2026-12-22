@@ -273,6 +273,8 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
       </Link>
     );
 
+  // The actions the consultant assigned from this room's entries (lib/review.ts), by id, for the line under each entry.
+  const reviewActions = new Map([...open, ...upcoming].filter((e) => e.source === "review").map((e) => [e.id, e]));
   const landed = WHERE[sp.saved ?? ""] ?? WHERE[sp.err ?? ""];
   const initialTab = landed === "graphs" ? "irrigation" : landed ? "tasks" : savedRun || sp.run || sp.with || (sp.err && runErr) ? "run" : "overview";
 
@@ -905,7 +907,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           </span>
         </div>
         <div className="mt-3">
-          <EntryLog checkins={listed} timezone={facility.timezone} editBase={entryHref} moreHref={charted ? `${runHref(charted.id)}#entries` : undefined} targets={cycle || advisory ? t : undefined} judge={(c) => inThisRun.has(c.id)} />
+          <EntryLog checkins={listed} timezone={facility.timezone} editBase={entryHref} moreHref={charted ? `${runHref(charted.id)}#entries` : undefined} targets={cycle || advisory ? t : undefined} judge={(c) => inThisRun.has(c.id)} review={{ viewer, slug: facility.slug, today, back: `${here}#entries`, actions: reviewActions }} />
           {heldBack > 0 && (
             <p className="mt-3 text-xs text-muted">
               Entries from earlier runs are kept with their run.{" "}

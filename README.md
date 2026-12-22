@@ -196,6 +196,32 @@ way and are open for a room whose last entry had one typed. "Same feed as
 Mon Dec 21" puts the last entry's feed numbers in the empty feed boxes, where
 the grower sees them before saving. Nothing about what is saved changed.
 
+**The consultant reviews entries** (`lib/review.ts`, tested in
+`lib/__tests__/entryreview.test.ts`). The software already said what a grower
+had not handed in. This is the other half: what the consultant has and has
+not looked at. An entry is Unreviewed, Reviewed, Action assigned or Resolved,
+and "Missing" stays what the rules always called it.
+
+- `/admin/review` is his queue. For each facility: the rooms missing an
+  entry, the actions that are with the grower, and every entry of the last 14
+  days he has not marked, oldest first, with the form that marks it. "Mark all
+  N reviewed" clears a facility in one press. The home page counts the queue
+  in its heading and on each card.
+- Marking an entry takes an optional note to the grower and an optional
+  action. The action is an ordinary calendar item for the entry's room
+  (`source: "review"`, `checkinId`), the grower's to do, so it is on the room's
+  Tasks tab, the calendar and the weekly report with everything else. The
+  grower ticking it there is what makes the entry Resolved.
+- Both sides read the same line under each entry on the room's Entries tab:
+  "Reviewed by your consultant Dec 22", "Action assigned: ..., due ...",
+  "Resolved: ..., done ...". Only the consultant gets the form.
+- A grower's save after the review puts the entry back in the queue, and the
+  line says it changed. An entry the consultant typed or added to himself
+  needs no review. An entry older than 14 days that was never marked is left
+  as history, so a facility does not open with every entry it ever made.
+- The demo seeds all four states on Flower 02 and leaves each room's newest
+  two entries in the queue, whatever day it is loaded.
+
 **Photos are made smaller on the phone first** (`components/shrinkImage.ts`).
 The form now carries two photos, and the hosting refuses a request over about
 4.5 MB whole, typed readings and all. Each is redrawn at 2,200 pixels on its

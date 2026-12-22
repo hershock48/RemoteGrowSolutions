@@ -232,6 +232,18 @@ export const store = {
     const { rows } = await d.query(`SELECT DISTINCT ON (facility_id) data FROM call_notes ORDER BY facility_id, data->>'heldOn' DESC, week_of DESC`);
     return rows.map((r) => r.data as CallNote);
   },
+  /** Every facility's entries for days on or after `day`, oldest first: the consultant's review queue (lib/review.ts). */
+  async checkinsOfAllSince(day: string): Promise<Checkin[]> {
+    const d = await db();
+    const { rows } = await d.query(`SELECT data FROM checkins WHERE day >= $1 ORDER BY day ASC, at ASC`, [day]);
+    return rows.map((r) => r.data as Checkin);
+  },
+  /** Every facility's actions assigned from a review and not ticked done yet. */
+  async openReviewActionsOfAll(): Promise<CalEvent[]> {
+    const d = await db();
+    const { rows } = await d.query(`SELECT data FROM events WHERE data->>'source' = 'review' AND data->>'doneAt' IS NULL ORDER BY date ASC`);
+    return rows.map((r) => r.data as CalEvent);
+  },
   /** Every facility's reports for the weeks starting on or after `weekOf`. */
   async reportsOfAllSince(weekOf: string): Promise<Report[]> {
     const d = await db();
@@ -404,6 +416,12 @@ export const store = {
     const d = await db();
     const { rows } = await d.query(`SELECT data FROM events WHERE id = $1`, [id]);
     return rows.length ? (rows[0].data as CalEvent) : null;
+  },
+  async eventsByIds(ids: string[]): Promise<CalEvent[]> {
+    if (!ids.length) return [];
+    const d = await db();
+    const { rows } = await d.query(`SELECT data FROM events WHERE id = ANY(string_to_array($1, ','))`, [ids.join(",")]);
+    return rows.map((r) => r.data as CalEvent);
   },
   async eventsBetween(facilityId: string, fromDate: string, toDate: string): Promise<CalEvent[]> {
     const d = await db();

@@ -118,6 +118,13 @@ export type Cycle = {
   createdAt: number;
 };
 
+/**
+ * The consultant's look at one entry (lib/review.ts): when, a note for the
+ * grower if he wrote one, and the calendar item he assigned from it if he
+ * assigned one. Whether that item is done is read from the item.
+ */
+export type Review = { at: number; note?: string; actionId?: string };
+
 export type Checkin = {
   id: string;
   facilityId: string;
@@ -158,6 +165,8 @@ export type Checkin = {
   /** Runoff by feed zone. The single runoff figures above are the averages of these. */
   zones?: ZoneRead[];
   submittedBy: "client" | "rgs";
+  /** Set when the consultant marks the entry reviewed. Entries saved before 2026-12-22 have none. */
+  review?: Review;
 };
 
 /** What ticks a task off by itself. "none" is ticked by hand. */
@@ -211,9 +220,11 @@ export type CalEvent = {
   doneAt?: number;
   doneBy?: "client" | "rgs";
   /** Where the event came from, so a schedule change is traceable. */
-  source: "manual" | "auto" | "call";
+  source: "manual" | "auto" | "call" | "review";
   /** The call note whose action item put it here (lib/calls.ts). Items written before 2026-11-28 have none. */
   callId?: string;
+  /** The entry whose review assigned it (lib/review.ts), on an item whose source is "review". */
+  checkinId?: string;
   note?: string;
   createdBy: "client" | "rgs";
   createdAt: number;

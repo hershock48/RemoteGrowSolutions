@@ -4,7 +4,8 @@ import { ml } from "@/lib/irrigation";
 import { outside, type Judged } from "@/lib/rules";
 import Link from "next/link";
 import StatusMark from "@/components/StatusMark";
-import type { Checkin, Targets } from "@/lib/types";
+import type { CalEvent, Checkin, Targets } from "@/lib/types";
+import { ReviewForm, ReviewLine } from "./ReviewLine";
 
 /**
  * What the customer entered, date by date, in the groups the owner's own
@@ -24,6 +25,11 @@ import type { Checkin, Targets } from "@/lib/types";
  * the first draft, which had the group label inside the list). A group is a
  * plain block, not a region: fifteen entries of five named regions made the
  * page's landmark list unusable.
+ *
+ * With `review`, each entry says where it stands with the consultant
+ * (components/ReviewLine.tsx), and the consultant gets the form that marks
+ * it. `room` names the room in front of the day, for a list that mixes
+ * rooms, and `targetsFor` gives each entry its own room's targets there.
  */
 const fmt = (v: number | undefined, unit = "", d?: number) => (v === undefined ? null : `${d !== undefined ? v.toFixed(d) : v}${unit}`);
 
@@ -38,6 +44,9 @@ export default function EntryLog({
   moreHref,
   targets,
   judge,
+  targetsFor,
+  review,
+  room,
 }: {
   checkins: Checkin[];
   timezone: string;
@@ -46,13 +55,18 @@ export default function EntryLog({
   moreHref?: string;
   targets?: Targets;
   judge?: (c: Checkin) => boolean;
+  targetsFor?: (c: Checkin) => Targets | undefined;
+  review?: { viewer: "rgs" | "client"; slug: string; today: string; back: string; actions: Map<string, CalEvent> };
+  room?: (c: Checkin) => { name: string; href: string } | undefined;
 }) {
   if (!checkins.length) return <p className="card px-5 py-4 text-sm text-muted">No entries yet.</p>;
   const shown = checkins.slice(0, limit);
   return (
     <div className="space-y-3">
       {shown.map((c) => {
-        const t = targets && (!judge || judge(c)) ? targets : undefined;
+        const t = targetsFor ? targetsFor(c) : targets && (!judge || judge(c)) ? targets : undefined;
+        const action = review && c.review?.actionId ? review.actions.get(c.review.actionId) : undefined;
+        const where = room?.(c);
         const raw: { name: string; items: [string, string | null, Judged?, number?][] }[] = [
           {
             name: "Environment",
@@ -97,6 +111,11 @@ export default function EntryLog({
           <article key={c.id} className="card p-4 sm:p-5">
             <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <h3 className="font-display text-lg font-bold text-bone">
+                {where && (
+                  <Link href={where.href} className="mr-2 text-flare hover:underline">
+                    {where.name}
+                  </Link>
+                )}
                 {c.dayOfFlower !== undefined ? (
                   <>
                     Day {c.dayOfFlower}
@@ -116,6 +135,7 @@ export default function EntryLog({
                 )}
               </span>
             </header>
+            {review && <ReviewLine c={c} action={action} viewer={review.viewer} timezone={timezone} today={review.today} />}
             <div className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
               {groups.map((g) => (
                 <div key={g.name}>
@@ -191,6 +211,7 @@ export default function EntryLog({
                 <CanopyVideo url={c.videoUrl} day={day} className="aspect-video w-full max-w-md rounded-lg border border-line bg-black" openText="Open the canopy video on its own" />
               </div>
             )}
+            {review?.viewer === "rgs" && (c.review || c.submittedBy !== "rgs") && <ReviewForm c={c} action={action} slug={review.slug} back={review.back} today={review.today} />}
           </article>
         );
       })}
