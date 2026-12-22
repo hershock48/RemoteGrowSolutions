@@ -5,7 +5,7 @@ import { runoffFromZones, tickKey } from "./tasks";
 import { vpdKpa } from "./vpd";
 import { draftReport } from "./report";
 import { evaluateRoom } from "./rules";
-import type { CalEvent, CallNote, Checkin, Cycle, Facility, Inquiry, Report, Room, Schedule, SensorSeries, Targets, TaskTick, ZoneRead } from "./types";
+import type { Activity, CalEvent, CallNote, Checkin, Cycle, Facility, Inquiry, Report, Room, Schedule, SensorSeries, Targets, TaskTick, ZoneRead } from "./types";
 
 /**
  * One believable facility, written into whatever store it is handed: the
@@ -34,13 +34,23 @@ type Querier = { query: (sql: string, params?: unknown[]) => Promise<{ rows: Rec
 
 export const DEMO_SLUG = "demo";
 export const DEMO_PASSCODE = "grow-demo";
+/**
+ * Two of the sample's crew sign in by name (lib/people.ts), so its entries
+ * and its history say who did what. Their passcodes are no more secret than
+ * the shared one. Both are crew: with no lead listed the shared passcode
+ * still opens every screen, which is what a demo is for.
+ */
+export const DEMO_PEOPLE = [
+  { id: "per_demo001", name: "Sam Ortiz", passcode: "sam-demo" },
+  { id: "per_demo002", name: "Maya Chen", passcode: "maya-demo" },
+] as const;
 /** Fixed since 2026-11-04 (see below), so a facility called "demo" can be told from the sample. */
 const DEMO_ID = "fac_demo001";
 const DEMO_SALT = "demo-facility-salt-v1";
 /** The two sample leads the seed puts in an empty inbox where no database is attached. */
 const SAMPLE_LEADS = ["inq_demo001", "inq_demo002"];
 /** Every table that holds a facility's records by facility_id. A table added for a facility belongs here too. */
-export const FACILITY_TABLES = ["rooms", "cycles", "checkins", "events", "call_notes", "reports", "task_ticks", "sensor_series"] as const;
+export const FACILITY_TABLES = ["rooms", "cycles", "checkins", "events", "call_notes", "reports", "task_ticks", "sensor_series", "activity"] as const;
 
 /** What seedDemo throws rather than wipe a real facility that holds the sign-in name "demo". */
 export const DEMO_NAME_TAKEN = "The sign-in name demo belongs to a facility that is not the sample.";
@@ -156,7 +166,13 @@ export async function seedDemo(q: Querier, today: string, { leads = true }: { le
     ],
     passcodeSalt: salt,
     passcodeHash: hashPasscode(salt, DEMO_PASSCODE),
+    people: DEMO_PEOPLE.map((p) => ({ id: p.id, name: p.name, role: "crew" as const, passcodeSalt: salt, passcodeHash: hashPasscode(salt, p.passcode), addedAt: now - 30 * DAY })),
     createdAt: now - 30 * DAY,
+  };
+  // The history (lib/people.ts): a line for each entry and each review below.
+  const logged = async (at: number, by: "client" | "rgs", person: (typeof DEMO_PEOPLE)[number] | undefined, text: string, href: string) => {
+    const a: Activity = { id: idOf("act"), facilityId: facility.id, at, by, ...(person ? { personId: person.id, name: person.name } : {}), text, href };
+    await q.query(`INSERT INTO activity (id, facility_id, at, data) VALUES ($1, $2, $3, $4::jsonb)`, [a.id, a.facilityId, a.at, j(a)]);
   };
   await q.query(`INSERT INTO facilities (id, slug, created_at, data) VALUES ($1, $2, $3, $4::jsonb)`, [facility.id, facility.slug, facility.createdAt, j(facility)]);
 
@@ -290,6 +306,9 @@ export async function seedDemo(q: Querier, today: string, { leads = true }: { le
       let newer = 0;
       for (let b = back - 1; b >= 0; b--) if (entered(i, b) !== null) newer++;
       const at = Date.parse(`${day}T13:30:00Z`) + i * 600_000;
+      // Sam enters the first two rooms and Maya the others. One day in five somebody used the shared passcode.
+      const typist = back % 5 === 3 ? undefined : DEMO_PEOPLE[i < 2 ? 0 : 1];
+      await logged(at, "client", typist, `entered ${room.name} for ${fmtDayName(day)}`, `/f/${DEMO_SLUG}/rooms/${room.id}#entries`);
       let review: Checkin["review"] = newer >= 2 ? { at: at + 5 * 3_600_000 } : undefined;
       const assign = i === 1 && newer === 3 ? { title: "Check the drippers on bench 3 for clogs", due: addDays(today, 1), done: false } : i === 1 && newer === 5 ? { title: "Recalibrate the runoff EC pen", due: addDays(day, 1), done: true } : null;
       if (review && assign) {
@@ -310,6 +329,7 @@ export async function seedDemo(q: Querier, today: string, { leads = true }: { le
           createdAt: review.at,
         };
         await q.query(`INSERT INTO events (id, facility_id, date, data) VALUES ($1, $2, $3, $4::jsonb)`, [item.id, item.facilityId, item.date, j(item)]);
+        await logged(review.at, "rgs", undefined, `reviewed the entry for ${fmtDayName(day)} and assigned "${assign.title}"`, `/f/${DEMO_SLUG}/rooms/${room.id}#entries`);
         review = { ...review, note: assign.done ? "Runoff EC reads high against the feed. Rule the pen out first." : "Zone 3 runoff is well under the others.", actionId: item.id };
       }
       // Flower 01 carries late-flower setpoints, so its readings turn late
@@ -351,6 +371,7 @@ export async function seedDemo(q: Querier, today: string, { leads = true }: { le
         substrateEc: partial ? undefined : Math.round((feedEc * 1.4 + ecDrift) * 100) / 100,
         dryback: partial ? undefined : late ? rnd(14, 20, 0) : rnd(8, 12, 0),
         review,
+        by: typist ? { id: typist.id, name: typist.name } : undefined,
         observations: partial ? "" : back === 7 && i === 1 ? "Slight tip burn on the two benches nearest the door." : back === 2 && i === 0 ? "Fade starting on the GMO, on schedule." : NOTES[(back + i) % NOTES.length],
         submittedBy: "client",
       };

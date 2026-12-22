@@ -2,8 +2,8 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { doorFor, hashPasscode, isAdmin, newSalt, PASSCODE_MIN, viewerFor, type Viewer } from "@/lib/auth";
-import { addDays, diffDays, isISODate, todayIn, weekStart } from "@/lib/dates";
+import { doorFor, hashPasscode, isAdmin, newSalt, PASSCODE_MIN, setClientCookie, whoFor, whoMatches, type Viewer } from "@/lib/auth";
+import { addDays, diffDays, fmtDayName, isISODate, todayIn, weekStart } from "@/lib/dates";
 import { int, num, q, safePath, SLUG, slugify, str } from "@/lib/forms";
 import { parseActions, planCallSync } from "@/lib/calls";
 import { liveLink } from "@/lib/livelink";
@@ -14,6 +14,7 @@ import { inCalendarYears, isRunItem, mergeEvent } from "@/lib/calendar";
 import { once } from "@/lib/once";
 import { colsOfKind, EXPORT_MAX_BYTES, parseSensorCsv, PASTE_MAX_CHARS } from "@/lib/sensorcsv";
 import { loadDashboard } from "@/lib/load";
+import { activity, canSetup, hasLead, leavesNoLead, MAX_PEOPLE, nameProblem, people, PERSON_PASSCODE_MIN, roleOf, type PersonProblem, type Who } from "@/lib/people";
 import { draftReport, draftWeekFor, reportLines, sameWords } from "@/lib/report";
 import { REVIEW_WINDOW_DAYS, toReview } from "@/lib/review";
 import { dayOf } from "@/lib/rules";
@@ -28,6 +29,7 @@ import { checkAroyaKey } from "@/lib/vendors";
 import { formValues, postedValues, readNumbers, readSchedule, readTargets, roomChanges, staleParts, targetChanges } from "@/lib/roomform";
 import { platformFrom } from "@/lib/consultant";
 import { DEMO_NAME_TAKEN, DEMO_SLUG } from "@/lib/demo";
+import type { Person } from "@/lib/types";
 import type { CalEvent, CallNote, Checkin, Cycle, EventKind, Facility, Readiness, Report, ReportText, Room, RoomKind, SensorConnection, TaskAuto, TaskTemplate, ZoneRead } from "@/lib/types";
 
 /**
@@ -40,13 +42,15 @@ import type { CalEvent, CallNote, Checkin, Cycle, EventKind, Facility, Readiness
  * JavaScript off and a validation miss lands back on the form with a sentence.
  */
 
-async function gate(slug: string): Promise<{ facility: Facility; viewer: Viewer; today: string }> {
+type Gate = { facility: Facility; viewer: Viewer; today: string; who: Who };
+
+async function gate(slug: string): Promise<Gate> {
   const facility = await store.facilityBySlug(slug.toLowerCase());
   if (!facility) redirect("/login");
-  const viewer = await viewerFor(facility);
+  const who = await whoFor(facility);
   // Signed out mid-form: to the door, then back to the form, where KeepTyped offers what was typed.
-  if (!viewer) redirect(await doorFor(facility.slug));
-  return { facility, viewer, today: todayIn(facility.timezone) };
+  if (!who) redirect(await doorFor(facility.slug));
+  return { facility, viewer: who.viewer, today: todayIn(facility.timezone), who };
 }
 
 async function gateAdmin(slug: string) {
@@ -55,13 +59,40 @@ async function gateAdmin(slug: string) {
   return g;
 }
 
+/**
+ * A write to the setup: rooms, runs, the profile, the platforms, the people
+ * (lib/people.ts). The crew does the daily work and is sent to the facility's
+ * home, which says why. The pages do the same before they draw the form.
+ */
+async function gateSetup(slug: string) {
+  const g = await gate(slug);
+  if (!canSetup(g.who, g.facility)) redirect(`/f/${g.facility.slug}?note=crew`);
+  return g;
+}
+
+/**
+ * One line in the facility's history (lib/people.ts): who did what, written
+ * after the save it describes. A history that cannot be written never fails
+ * the save.
+ */
+async function record(g: Pick<Gate, "facility" | "who">, text: string, href?: string): Promise<void> {
+  try {
+    await store.logActivity(activity(g.facility.id, g.who, text, href));
+  } catch (e) {
+    console.error("[rgs] the history line was not written:", e);
+  }
+}
+
+/** "Mon Dec 21" for a history line. */
+const dayWords = (day: string) => fmtDayName(day);
+
 const bad = (n: number | undefined) => n !== undefined && Number.isNaN(n);
 
 /* ------------------------------ rooms ------------------------------ */
 
 export async function saveRoom(fd: FormData): Promise<void> {
   const slug = str(fd, "slug", 40);
-  const { facility, viewer } = await gate(slug);
+  const { facility, viewer, who } = await gateSetup(slug);
   const base = `/f/${facility.slug}`;
   const id = str(fd, "id", 40);
   const existing = id ? await store.room(id) : null;
@@ -138,6 +169,7 @@ export async function saveRoom(fd: FormData): Promise<void> {
     targetChanges: what.length || other.length ? [{ at, by: viewer, what, ...(other.length ? { other } : {}) }, ...(existing?.targetChanges ?? [])].slice(0, 10) : existing?.targetChanges,
   };
   await store.saveRoom(room);
+  await record({ facility, who }, `${existing ? "changed" : "added"} the room ${room.name}${what.length ? `, targets: ${what.join(", ")}` : ""}`, `${base}/rooms/${room.id}`);
   revalidatePath(base, "layout");
   redirect(`${base}/rooms/${room.id}${q({ saved: existing ? "room" : "added" })}`);
 }
@@ -186,7 +218,7 @@ async function writeRun(facility: Facility, before: Cycle, next: Cycle, today: s
 }
 
 export async function startCycle(fd: FormData): Promise<void> {
-  const { facility, today } = await gate(str(fd, "slug", 40));
+  const { facility, today, who: session } = await gateSetup(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const room = await store.room(str(fd, "roomId", 40));
   if (!room || room.facilityId !== facility.id) redirect(`${base}/rooms`);
@@ -249,12 +281,13 @@ export async function startCycle(fd: FormData): Promise<void> {
   // Entries already made from the flip on belong to this run, with its flower
   // days. A flip recorded a few days late used to leave them on the run before.
   for (const c of refile(await store.checkinsForRun(room.id, cycle.id, flipDate, today), cycle, today, others)) await store.saveCheckin(c);
+  await record({ facility, who: session }, `started a run in ${room.name}, flipped ${dayWords(flipDate)}`, `${here}#run`);
   revalidatePath(base, "layout");
   redirect(`${here}${q({ saved: "run" })}#run`);
 }
 
 export async function endCycle(fd: FormData): Promise<void> {
-  const { facility, today } = await gate(str(fd, "slug", 40));
+  const { facility, today, who: session } = await gateSetup(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const cycle = await store.cycle(runId(fd));
   if (!cycle || cycle.facilityId !== facility.id) redirect(`${base}/rooms`);
@@ -287,6 +320,7 @@ export async function endCycle(fd: FormData): Promise<void> {
       await store.saveEvent(e);
     }
   }
+  await record({ facility, who: session }, `recorded a harvest on ${dayWords(on)}`, `${here}/runs/${cycle.id}`);
   revalidatePath(base, "layout");
   redirect(`${here}${q({ saved: "harvest", run: cycle.id })}#run`);
 }
@@ -298,7 +332,7 @@ export async function endCycle(fd: FormData): Promise<void> {
  * follow the new dates (writeRun).
  */
 export async function saveRun(fd: FormData): Promise<void> {
-  const { facility, viewer, today } = await gate(str(fd, "slug", 40));
+  const { facility, viewer, today, who } = await gateSetup(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const cycle = await store.cycle(runId(fd));
   if (!cycle || cycle.facilityId !== facility.id) redirect(`${base}/rooms`);
@@ -332,6 +366,7 @@ export async function saveRun(fd: FormData): Promise<void> {
     correctedBy: viewer,
   };
   await writeRun(facility, cycle, next, today, others);
+  await record({ facility, who }, `changed a run in ${room.name}`, here);
   revalidatePath(base, "layout");
   redirect(`${here}${q({ saved: "run" })}`);
 }
@@ -344,7 +379,7 @@ export async function saveRun(fd: FormData): Promise<void> {
  * removing it puts that run back on (reopenable).
  */
 export async function removeRun(fd: FormData): Promise<void> {
-  const { facility, viewer, today } = await gate(str(fd, "slug", 40));
+  const { facility, viewer, today, who } = await gateSetup(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const cycle = await store.cycle(runId(fd));
   if (!cycle || cycle.facilityId !== facility.id) redirect(`${base}/rooms`);
@@ -360,6 +395,7 @@ export async function removeRun(fd: FormData): Promise<void> {
     const closed = others.find((c) => c.id === back.id)!;
     await writeRun(facility, closed, { ...back, correctedAt: Date.now(), correctedBy: viewer }, today, others.filter((c) => c.id !== back.id));
   }
+  await record({ facility, who }, back ? "reopened a run" : "removed a run", `${roomHref}#run`);
   revalidatePath(base, "layout");
   redirect(`${roomHref}${q({ saved: back ? "reopened" : "removed", run: back?.id })}#run`);
 }
@@ -370,7 +406,7 @@ export async function removeRun(fd: FormData): Promise<void> {
  * under the run before it; its page offers this with the count.
  */
 export async function refileRun(fd: FormData): Promise<void> {
-  const { facility, today } = await gate(str(fd, "slug", 40));
+  const { facility, today } = await gateSetup(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const cycle = await store.cycle(runId(fd));
   if (!cycle || cycle.facilityId !== facility.id) redirect(`${base}/rooms`);
@@ -419,7 +455,7 @@ async function moveRunWith(facility: Facility, e: CalEvent, date: string, viewer
  * outside its box's limits. Each is rounded to the places its box keeps.
  */
 export async function saveCheckin(fd: FormData): Promise<void> {
-  const { facility, viewer, today } = await gate(str(fd, "slug", 40));
+  const { facility, viewer, today, who } = await gate(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const room = await store.room(str(fd, "roomId", 40));
   if (!room || room.facilityId !== facility.id) redirect(`${base}/checkin${q({ err: "room" })}`);
@@ -522,6 +558,7 @@ export async function saveCheckin(fd: FormData): Promise<void> {
     await store.deleteCheckin(existing.id);
     if (existing.sheetUrl) await dropStored(existing.sheetUrl);
     if (existing.photoUrl) await dropStored(existing.photoUrl);
+    await record({ facility, who }, `cleared the entry for ${room.name}, ${dayWords(day)}`, `${base}/rooms/${room.id}#entries`);
     revalidatePath(base, "layout");
     redirect(`${base}/rooms/${room.id}${q({ saved: "cleared" })}#tasks`);
   }
@@ -559,6 +596,8 @@ export async function saveCheckin(fd: FormData): Promise<void> {
     videoUrl: existing?.videoUrl,
     sheetUrl: keepsSheet ? existing?.sheetUrl : undefined,
     submittedBy: viewer,
+    // Who typed it, when they signed in by name (lib/people.ts). The consultant adding to a grower's entry leaves no name.
+    by: who.viewer === "client" && who.person ? { id: who.person.id, name: who.person.name } : undefined,
     // The consultant's review stays on the entry. A grower's save after it
     // is newer than it, which puts the entry back in his queue (lib/review.ts).
     review: existing?.review,
@@ -601,6 +640,7 @@ export async function saveCheckin(fd: FormData): Promise<void> {
   for (const old of [existing?.photoUrl, existing?.sheetUrl]) {
     if (old && old !== checkin.photoUrl && old !== checkin.sheetUrl) await dropStored(old);
   }
+  await record({ facility, who }, `${existing ? "changed" : "entered"} ${room.name} for ${dayWords(day)}`, `${base}/rooms/${room.id}#entries`);
   revalidatePath(base, "layout");
   // A photo left off lands back on the form, which says so and takes it again.
   // So does a save made while the day's video is still going up (stay): the
@@ -804,7 +844,7 @@ export async function saveTasks(fd: FormData): Promise<void> {
  * stores no keys at all.
  */
 export async function saveSensors(fd: FormData): Promise<void> {
-  const { facility } = await gate(str(fd, "slug", 40));
+  const { facility, who } = await gateSetup(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const canStore = secretsReady() && store.backend !== "pglite-memory";
   const before = facility.sensors ?? [];
@@ -842,13 +882,14 @@ export async function saveSensors(fd: FormData): Promise<void> {
     });
   }
   await store.saveFacility({ ...facility, sensors: sensors.length ? sensors : undefined, updatedAt: Date.now() });
+  await record({ facility, who }, "changed the sensor platforms", `${base}/profile#sensors`);
   revalidatePath(base, "layout");
   redirect(`${base}/profile${q({ saved: "sensors", https: upgraded.join(","), kept: declined.join(","), nokey: keyOff.join(",") })}#sensors`);
 }
 
 /** Ask the vendor whether the key on file works. Aroya only: it is the one vendor whose check is documented in the open. */
 export async function checkSensorKey(fd: FormData): Promise<void> {
-  const { facility } = await gate(str(fd, "slug", 40));
+  const { facility } = await gateSetup(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const i = Number(str(fd, "index", 2));
   const row = facility.sensors?.[i];
@@ -877,7 +918,7 @@ const READ_ERR: Record<string, string> = {
 
 /** A sensor export, uploaded as a file or pasted, drawn on the room page as a graph. */
 export async function uploadSeries(fd: FormData): Promise<void> {
-  const { facility, viewer, today } = await gate(str(fd, "slug", 40));
+  const { facility, viewer, today, who } = await gate(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const room = await store.room(str(fd, "roomId", 40));
   if (!room || room.facilityId !== facility.id) redirect(base);
@@ -916,6 +957,7 @@ export async function uploadSeries(fd: FormData): Promise<void> {
     const units = kind === "environment" && parsed.units ? { units: parsed.units } : {};
     await store.saveSeries({ id: newId("ser"), facilityId: facility.id, roomId: room.id, kind, label, uploadedAt: Date.now(), by: viewer, t: parsed.t, cols, rows: parsed.rows, ...units });
   }
+  await record({ facility, who }, `uploaded a sensor export for ${room.name}`, `${back}#irrigation`);
   revalidatePath(base, "layout");
   redirect(landing);
 }
@@ -945,7 +987,7 @@ export async function deleteSeries(fd: FormData): Promise<void> {
  * So every form says where to go back to.
  */
 export async function saveEvent(fd: FormData): Promise<void> {
-  const { facility, viewer } = await gate(str(fd, "slug", 40));
+  const { facility, viewer, who } = await gate(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const roomId = str(fd, "roomId", 40);
   const room = roomId ? await store.room(roomId) : null;
@@ -993,12 +1035,13 @@ export async function saveEvent(fd: FormData): Promise<void> {
     { id: newId("ev"), facilityId: facility.id, viewer, now: Date.now() }
   );
   await store.saveEvent(e);
+  await record({ facility, who }, `saved the calendar item "${e.title}" for ${dayWords(e.date)}`, `${base}/calendar`);
   revalidatePath(base, "layout");
   redirect(landing(e.id));
 }
 
 export async function toggleEvent(fd: FormData): Promise<void> {
-  const { facility, viewer } = await gate(str(fd, "slug", 40));
+  const { facility, viewer, who } = await gate(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const e = await store.event(str(fd, "id", 40));
   const back = safePath(str(fd, "back", 200), base);
@@ -1016,15 +1059,19 @@ export async function toggleEvent(fd: FormData): Promise<void> {
   }
   e.updatedAt = Date.now();
   await store.saveEvent(e);
+  await record({ facility, who }, `${done ? "ticked" : "unticked"} "${e.title}"`, e.roomId ? `${base}/rooms/${e.roomId}#tasks` : `${base}/calendar`);
   revalidatePath(base, "layout");
   redirect(back);
 }
 
 export async function deleteEvent(fd: FormData): Promise<void> {
-  const { facility } = await gate(str(fd, "slug", 40));
+  const { facility, who } = await gate(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const e = await store.event(str(fd, "id", 40));
-  if (e && e.facilityId === facility.id) await store.deleteEvent(e.id);
+  if (e && e.facilityId === facility.id) {
+    await store.deleteEvent(e.id);
+    await record({ facility, who }, `removed the calendar item "${e.title}"`);
+  }
   revalidatePath(base, "layout");
   redirect(safePath(str(fd, "back", 200), base));
 }
@@ -1040,7 +1087,7 @@ export async function deleteEvent(fd: FormData): Promise<void> {
  * action it already has unless a new one is typed.
  */
 export async function reviewEntry(fd: FormData): Promise<void> {
-  const { facility, today } = await gateAdmin(str(fd, "slug", 40));
+  const { facility, today, who } = await gateAdmin(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const back = safePath(str(fd, "back", 200), "/admin/review");
   const c = await store.checkin(str(fd, "id", 120));
@@ -1072,6 +1119,7 @@ export async function reviewEntry(fd: FormData): Promise<void> {
   // The entry's own save time is left alone: only the grower saving it again makes it newer than the review.
   c.review = { at: Date.now(), ...(note ? { note } : {}), ...(actionId ? { actionId } : {}) };
   await store.saveCheckin(c);
+  await record({ facility, who }, `reviewed the entry for ${dayWords(c.day)}${action ? ` and assigned "${action}"` : ""}`, `${base}/rooms/${c.roomId}#entries`);
   revalidatePath(base, "layout");
   revalidatePath("/admin", "layout");
   redirect(back);
@@ -1079,7 +1127,7 @@ export async function reviewEntry(fd: FormData): Promise<void> {
 
 /** Every entry of one facility still waiting in the queue, marked reviewed in one press. Notes and actions are for one entry at a time. */
 export async function reviewAll(fd: FormData): Promise<void> {
-  const { facility, today } = await gateAdmin(str(fd, "slug", 40));
+  const { facility, today, who } = await gateAdmin(str(fd, "slug", 40));
   const back = safePath(str(fd, "back", 200), "/admin/review");
   const waiting = toReview(await store.checkinsBetween(facility.id, addDays(today, -REVIEW_WINDOW_DAYS), today), today);
   const at = Date.now();
@@ -1087,6 +1135,7 @@ export async function reviewAll(fd: FormData): Promise<void> {
     c.review = { at, ...(c.review?.actionId ? { actionId: c.review.actionId } : {}) };
     await store.saveCheckin(c);
   }
+  if (waiting.length) await record({ facility, who }, `marked ${waiting.length} ${waiting.length === 1 ? "entry" : "entries"} reviewed`);
   revalidatePath(`/f/${facility.slug}`, "layout");
   revalidatePath("/admin", "layout");
   redirect(back);
@@ -1095,7 +1144,7 @@ export async function reviewAll(fd: FormData): Promise<void> {
 /* ------------------------------ profile ------------------------------ */
 
 export async function saveProfile(fd: FormData): Promise<void> {
-  const { facility, viewer } = await gate(str(fd, "slug", 40));
+  const { facility, viewer, who } = await gateSetup(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const name = str(fd, "name", 120);
   if (!name) redirect(`${base}/profile${q({ err: "name" })}`);
@@ -1136,6 +1185,7 @@ export async function saveProfile(fd: FormData): Promise<void> {
     if (fd.has("level")) next.level = SERVICE_LEVELS.some((l) => l.id === level) ? (level as Facility["level"]) : undefined;
   }
   await store.saveFacility(next);
+  await record({ facility, who }, "changed the facility profile", `${base}/profile`);
   revalidatePath(base, "layout");
   redirect(`${base}/profile${q({ saved: "1" })}`);
 }
@@ -1150,12 +1200,106 @@ export type PasscodeReply = { at: number } | { err: "passcode" } | null;
  * the page with this reply.
  */
 export async function resetPasscode(_prev: PasscodeReply, fd: FormData): Promise<PasscodeReply> {
-  const { facility } = await gateAdmin(str(fd, "slug", 40));
+  const { facility, who } = await gateAdmin(str(fd, "slug", 40));
   const passcode = str(fd, "passcode", 200);
-  if (passcode.length < PASSCODE_MIN) return { err: "passcode" };
+  // Not one a person here already signs in with: the door could not tell the two apart.
+  if (passcode.length < PASSCODE_MIN || whoMatches({ ...facility, sharedOff: true }, passcode)) return { err: "passcode" };
   const salt = newSalt();
   await store.saveFacility({ ...facility, passcodeSalt: salt, passcodeHash: hashPasscode(salt, passcode), updatedAt: Date.now() });
+  await record({ facility, who }, "reset the shared passcode");
   return { at: Date.now() };
+}
+
+/* ------------------------------ people ------------------------------ */
+
+const peopleBack = (slug: string, p: { saved?: string; err?: PersonProblem }) => `/f/${slug}/profile${q(p.err ? { perr: p.err } : { saved: p.saved })}#people`;
+
+/**
+ * Add a person with a sign-in of their own (lib/people.ts). The passcode is
+ * typed by whoever adds them and told to them in person: it is kept only as
+ * a hash and is never shown again.
+ */
+export async function addPerson(fd: FormData): Promise<void> {
+  const g = await gateSetup(str(fd, "slug", 40));
+  const { facility } = g;
+  const name = str(fd, "name", 60);
+  const role = str(fd, "role", 10) === "lead" ? "lead" : "crew";
+  const passcode = str(fd, "passcode", 200);
+  const refuse = (err: PersonProblem): never => redirect(peopleBack(facility.slug, { err }));
+  if (people(facility).length >= MAX_PEOPLE) refuse("full");
+  const named = nameProblem(facility, name);
+  if (named) refuse(named);
+  // A passcode that already opens this facility would sign the new person in as somebody else.
+  if (passcode.length < PERSON_PASSCODE_MIN || whoMatches({ ...facility, sharedOff: false }, passcode)) refuse("passcode");
+  if (!(await once(fd.get("once")))) redirect(peopleBack(facility.slug, { saved: "person" }));
+  const salt = newSalt();
+  const person: Person = { id: newId("per"), name, role, passcodeSalt: salt, passcodeHash: hashPasscode(salt, passcode), addedAt: Date.now() };
+  const saved = { ...facility, people: [...people(facility), person], updatedAt: Date.now() };
+  await store.saveFacility(saved);
+  await record(g, `added ${name} as ${role}`, `/f/${facility.slug}/profile#people`);
+  // The first lead, added from the shared passcode: from here that passcode
+  // does the daily work only, so whoever added them carries on as the lead
+  // they just made. The card tells them to add themselves first.
+  const first = role === "lead" && !hasLead(facility) && g.who.viewer === "client" && !g.who.person;
+  if (first) await setClientCookie(saved, person);
+  revalidatePath(`/f/${facility.slug}`, "layout");
+  redirect(peopleBack(facility.slug, { saved: first ? "first" : "person" }));
+}
+
+/** Change a person's role or passcode, or remove them. A removed person's sign-in stops fitting at once (lib/auth.ts). */
+export async function changePerson(fd: FormData): Promise<void> {
+  const g = await gateSetup(str(fd, "slug", 40));
+  const { facility, who } = g;
+  const id = str(fd, "id", 40);
+  const p = people(facility).find((x) => x.id === id);
+  if (!p) redirect(peopleBack(facility.slug, {}));
+  const refuse = (err: PersonProblem): never => redirect(peopleBack(facility.slug, { err }));
+  const what = str(fd, "what", 10);
+  const mine = who.viewer === "client" && who.person?.id === p.id;
+  if (what === "remove") {
+    if (leavesNoLead(facility, p.id)) refuse("lastlead");
+    await store.saveFacility({ ...facility, people: people(facility).filter((x) => x.id !== p.id), updatedAt: Date.now() });
+    await record(g, `removed ${p.name}`);
+    revalidatePath(`/f/${facility.slug}`, "layout");
+    // Somebody who removed themselves is signed out by it.
+    redirect(mine ? "/login" : peopleBack(facility.slug, { saved: "removed" }));
+  }
+  if (what === "role") {
+    const role = p.role === "lead" ? "crew" : "lead";
+    if (role === "crew" && leavesNoLead(facility, p.id, role)) refuse("lastlead");
+    await store.saveFacility({ ...facility, people: people(facility).map((x) => (x.id === p.id ? { ...x, role } : x)), updatedAt: Date.now() });
+    await record(g, `made ${p.name} ${role}`);
+    revalidatePath(`/f/${facility.slug}`, "layout");
+    redirect(mine && role === "crew" ? `/f/${facility.slug}?note=crew` : peopleBack(facility.slug, { saved: "role" }));
+  }
+  if (what === "passcode") {
+    const passcode = str(fd, "passcode", 200);
+    const others = { ...facility, sharedOff: false, people: people(facility).filter((x) => x.id !== p.id) };
+    if (passcode.length < PERSON_PASSCODE_MIN || whoMatches(others, passcode)) refuse("passcode");
+    const salt = newSalt();
+    const next: Person = { ...p, passcodeSalt: salt, passcodeHash: hashPasscode(salt, passcode) };
+    const saved = { ...facility, people: people(facility).map((x) => (x.id === p.id ? next : x)), updatedAt: Date.now() };
+    await store.saveFacility(saved);
+    await record(g, `changed the passcode for ${p.name}`);
+    // Their own change keeps them signed in, on the new passcode.
+    if (mine) await setClientCookie(saved, next);
+    revalidatePath(`/f/${facility.slug}`, "layout");
+    redirect(peopleBack(facility.slug, { saved: "passcode" }));
+  }
+  redirect(peopleBack(facility.slug, {}));
+}
+
+/** Turn the shared passcode off, so only the people listed sign in, or back on. Off needs a lead (lib/people.ts sharedOn). */
+export async function setSharedPasscode(fd: FormData): Promise<void> {
+  const g = await gateSetup(str(fd, "slug", 40));
+  const { facility, who } = g;
+  const off = str(fd, "off", 1) === "1";
+  // Somebody on the shared passcode cannot turn it off under themselves: they sign in by name first.
+  if (off && (roleOf(who, facility) === "crew" || (who.viewer === "client" && !who.person) || !people(facility).some((p) => p.role === "lead"))) redirect(peopleBack(facility.slug, { err: "lastlead" }));
+  await store.saveFacility({ ...facility, sharedOff: off || undefined, updatedAt: Date.now() });
+  await record(g, off ? "turned the shared passcode off" : "turned the shared passcode back on");
+  revalidatePath(`/f/${facility.slug}`, "layout");
+  redirect(peopleBack(facility.slug, { saved: off ? "sharedoff" : "sharedon" }));
 }
 
 /* ------------------------------ calls ------------------------------ */

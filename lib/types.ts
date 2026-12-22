@@ -165,6 +165,8 @@ export type Checkin = {
   /** Runoff by feed zone. The single runoff figures above are the averages of these. */
   zones?: ZoneRead[];
   submittedBy: "client" | "rgs";
+  /** The person who saved it, when they signed in by name (lib/people.ts). */
+  by?: { id: string; name: string };
   /** Set when the consultant marks the entry reviewed. Entries saved before 2026-12-22 have none. */
   review?: Review;
 };
@@ -313,8 +315,40 @@ export type Facility = {
   /** sha256 of salt + passcode. The passcode itself is never stored. */
   passcodeHash: string;
   passcodeSalt: string;
+  /** The people with a sign-in of their own (lib/people.ts). None on a facility set up before 2026-12-22. */
+  people?: Person[];
+  /** A lead turned the shared passcode off, so only the people listed sign in. Ignored while there is no lead. */
+  sharedOff?: boolean;
   createdAt: number;
   updatedAt?: number;
+};
+
+/**
+ * One person at a facility with a sign-in of their own (lib/people.ts). Like
+ * the facility's, the passcode is kept only as a hash. These never leave the
+ * server: a page passes a name and a role to the browser, not this record.
+ */
+export type Person = {
+  id: string;
+  name: string;
+  role: "lead" | "crew";
+  passcodeHash: string;
+  passcodeSalt: string;
+  addedAt: number;
+};
+
+/** One line of a facility's history (lib/people.ts): who did what, and where to see it. */
+export type Activity = {
+  id: string;
+  facilityId: string;
+  at: number;
+  by: "client" | "rgs";
+  /** The person, when one was signed in by name. Absent on the shared passcode and for the consultant. */
+  personId?: string;
+  /** Their name as it was then, so the line still reads after they are removed. */
+  name?: string;
+  text: string;
+  href?: string;
 };
 
 export type Inquiry = {

@@ -1,14 +1,15 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { adminMatches, clearCookies, facilityMatches, setAdminCookie, setClientCookie } from "@/lib/auth";
+import { adminMatches, clearCookies, facilityMatches, setAdminCookie, setClientCookie, whoMatches } from "@/lib/auth";
 import { q, safePath, str } from "@/lib/forms";
 import { inquiryProblems, repeatToken, typedInquiry, type InquiryState } from "@/lib/inquiry";
 import { once } from "@/lib/once";
+import { activity } from "@/lib/people";
 import { clientKey, limiter } from "@/lib/ratelimit";
 import { adminAttempt, ADMIN_LIMITS, facilityPath, GROWER_LIMITS, minutes, opened, signInGrower } from "@/lib/signin";
 import { newId, store } from "@/lib/store";
-import type { Facility, Inquiry } from "@/lib/types";
+import type { Facility, Inquiry, Person } from "@/lib/types";
 
 /**
  * The public side's server actions: the inquiry form and the two doors.
@@ -102,15 +103,23 @@ export async function clientLogin(fd: FormData): Promise<void> {
   const passcode = str(fd, "passcode", 200);
   const next = str(fd, "next", 400);
   const look = { bySlug: (s: string) => store.facilityBySlug(s), all: () => store.listFacilities() };
+  // Whose passcode it was at the facility it opened: the shared one or a person's (lib/people.ts).
+  const whose = new Map<string, { person?: Person }>();
   const tried = await signInGrower(growerTries, await clientKey(), typed, look, (named) => {
     if (!passcode) return null;
     if (!named.exact && !named.loose.length) facilityMatches(NOBODY, passcode);
-    return opened(named, (f) => facilityMatches(f, passcode));
+    return opened(named, (f) => {
+      const hit = whoMatches(f, passcode);
+      if (hit) whose.set(f.id, hit);
+      return !!hit;
+    });
   });
   if ("slow" in tried) redirect(`/login${q({ slug: typed, next, err: "slow", wait: String(minutes(tried.slow)) })}`);
   if ("left" in tried) redirect(`/login${q({ slug: typed, next, err: "no", left: String(tried.left), wait: tried.wait ? String(minutes(tried.wait)) : undefined })}`);
   const f = tried.ok;
-  await setClientCookie(f);
+  const person = whose.get(f.id)?.person;
+  await setClientCookie(f, person);
+  if (person) await store.logActivity(activity(f.id, { viewer: "client", person }, "signed in"));
   redirect(facilityPath(next, f.slug) ? next : `/f/${f.slug}`);
 }
 

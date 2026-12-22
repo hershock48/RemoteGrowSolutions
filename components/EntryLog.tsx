@@ -126,7 +126,7 @@ export default function EntryLog({
                 )}
               </h3>
               <span className="text-xs text-muted">
-                Entered {fmtStamp(c.at, timezone)} by the {c.submittedBy === "rgs" ? "consultant" : "grower"}
+                Entered {fmtStamp(c.at, timezone)} by {c.submittedBy === "rgs" ? "the consultant" : (c.by?.name ?? "the grower")}
                 {editBase && (
                   // The name starts with the words on screen, so voice control can say them.
                   <Link href={`${editBase}&day=${c.day}`} className="hit ml-3 inline-block py-1 font-semibold text-flare hover:underline">

@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { cookies, headers } from "next/headers";
-import type { Facility } from "./types";
+import type { Facility, Person } from "./types";
 import { q } from "./forms";
 import { adminCookieValue, hashPasscode, newSalt } from "./passcode";
 import {
@@ -20,6 +20,7 @@ import {
   tagFits,
   tagOf,
 } from "./session";
+import { people, sharedOn, type Who } from "./people";
 import { facilityPath } from "./signin";
 import { backend } from "./store";
 
@@ -157,23 +158,51 @@ export function facilityMatches(f: Facility, candidate: string): boolean {
   return same(hashPasscode(f.passcodeSalt, candidate), f.passcodeHash);
 }
 
-export async function setClientCookie(f: Facility): Promise<void> {
+/**
+ * Whose passcode this is at the facility: the shared one, a person's, or
+ * nobody's (lib/people.ts). The shared passcode is tried first and every
+ * person's after it, each a full hash, so a wrong try takes the same time
+ * whoever is listed.
+ */
+export function whoMatches(f: Facility, candidate: string): { person?: Person } | null {
+  let hit: { person?: Person } | null = null;
+  if (facilityMatches(f, candidate) && sharedOn(f)) hit = {};
+  for (const p of people(f)) if (same(hashPasscode(p.passcodeSalt, candidate), p.passcodeHash) && !hit) hit = { person: p };
+  return hit;
+}
+
+/**
+ * The session cookie's tag is made from the hash of the passcode that opened
+ * it (lib/session.ts), so the cookie says whose it is with nothing added to
+ * it: a person's cookie fits only that person's passcode, and stops fitting
+ * the moment they are removed or their passcode changes.
+ */
+export async function setClientCookie(f: Facility, person?: Person): Promise<void> {
   const key = growerKey();
   const jar = await cookies();
-  jar.set(CLIENT_COOKIE, sessionValue(key, "client", f.slug, tagOf(key, "client", f.passcodeHash), Date.now()), cookieOptions("client", production()));
+  jar.set(CLIENT_COOKIE, sessionValue(key, "client", f.slug, tagOf(key, "client", (person ?? f).passcodeHash), Date.now()), cookieOptions("client", production()));
   // A grower signed in here: a lapsed sign-in on this browser goes to the grower's door again.
   jar.set(DOOR_COOKIE, "", { ...cookieOptions("door", production()), maxAge: 0 });
 }
 
-export async function isClientOf(f: Facility): Promise<boolean> {
+/** The grower session this request carries for the facility: the shared passcode's, a person's, or none. */
+export async function clientOf(f: Facility): Promise<{ person?: Person } | null> {
   const got = (await cookies()).get(CLIENT_COOKIE)?.value;
-  if (!got) return false;
+  if (!got) return null;
   const key = growerKey();
   const s = readSession(key, "client", got, Date.now());
-  if (s) return s.slug === f.slug && tagFits(key, s, f.passcodeHash);
-  // A cookie from before the issue time was added (lib/session.ts OLD_COOKIES_UNTIL).
+  if (s) {
+    if (s.slug !== f.slug) return null;
+    if (sharedOn(f) && tagFits(key, s, f.passcodeHash)) return {};
+    const person = people(f).find((p) => tagFits(key, s, p.passcodeHash));
+    return person ? { person } : null;
+  }
   const dot = got.indexOf(".");
-  return Date.now() < OLD_COOKIES_UNTIL && dot > 0 && got.slice(0, dot) === f.slug && same(got.slice(dot + 1), oldClientToken(f.passcodeHash));
+  return Date.now() < OLD_COOKIES_UNTIL && sharedOn(f) && dot > 0 && got.slice(0, dot) === f.slug && same(got.slice(dot + 1), oldClientToken(f.passcodeHash)) ? {} : null;
+}
+
+export async function isClientOf(f: Facility): Promise<boolean> {
+  return (await clientOf(f)) !== null;
 }
 
 /** Which facility the client cookie names, before the record is loaded. */
@@ -186,11 +215,16 @@ export async function clientSlug(): Promise<string | null> {
 
 export type Viewer = "rgs" | "client";
 
+/** Who this request is at the facility (lib/people.ts), or null when it is signed out. */
+export async function whoFor(f: Facility): Promise<Who | null> {
+  if (await isAdmin()) return { viewer: "rgs" };
+  const c = await clientOf(f);
+  return c ? { viewer: "client", ...c } : null;
+}
+
 /** Who is looking at this facility, or null for nobody allowed. */
 export async function viewerFor(f: Facility): Promise<Viewer | null> {
-  if (await isAdmin()) return "rgs";
-  if (await isClientOf(f)) return "client";
-  return null;
+  return (await whoFor(f))?.viewer ?? null;
 }
 
 /**

@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { CalEvent, CallNote, Checkin, Cycle, Facility, Inquiry, Report, Room, SensorSeries, TaskTick } from "./types";
+import type { Activity, CalEvent, CallNote, Checkin, Cycle, Facility, Inquiry, Report, Room, SensorSeries, TaskTick } from "./types";
 import { DEV_DATA_DIR, SCHEMA } from "./schema";
 import { claimToken } from "./once";
 
@@ -635,6 +635,17 @@ export const store = {
     // The room's own items only: every room's were read to keep this one's.
     const { rows } = await d.query(`SELECT data FROM events WHERE facility_id = $1 AND date >= $2 AND data->>'roomId' = $3 ORDER BY date ASC`, [facilityId, fromDate, roomId]);
     return rows.map((r) => r.data as CalEvent);
+  },
+
+  /* a facility's history (lib/people.ts) */
+  async logActivity(a: Activity) {
+    const d = await db();
+    await d.query(`INSERT INTO activity (id, facility_id, at, data) VALUES ($1, $2, $3, $4::jsonb) ON CONFLICT (id) DO NOTHING`, [a.id, a.facilityId, a.at, j(a)]);
+  },
+  async activityOf(facilityId: string, limit = 200): Promise<Activity[]> {
+    const d = await db();
+    const { rows } = await d.query(`SELECT data FROM activity WHERE facility_id = $1 ORDER BY at DESC LIMIT $2`, [facilityId, limit]);
+    return rows.map((r) => r.data as Activity);
   },
 
   /* inquiries from the public page */

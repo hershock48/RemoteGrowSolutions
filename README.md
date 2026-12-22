@@ -222,6 +222,47 @@ and "Missing" stays what the rules always called it.
 - The demo seeds all four states on Flower 02 and leaves each room's newest
   two entries in the queue, whatever day it is loaded.
 
+**People sign in by name** (`lib/people.ts`, tested in
+`lib/__tests__/people.test.ts`). Until now a facility had one passcode and
+the software could only say "the grower".
+
+- A facility lists up to 12 people on its profile (`components/PeopleCard.tsx`).
+  Each has a name, a role and a passcode of their own, six characters or
+  more, kept as a hash like the facility's. They sign in at the same door
+  with the facility's name and their passcode. Whoever adds them types the
+  passcode and tells it to them: it is never shown again.
+- Two roles. A **lead** does everything the grower side can do and manages
+  the people. The **crew** does the daily work (entries, tasks, uploads,
+  ticking the calendar) and is turned away from the setup: rooms, runs, the
+  sensor platforms, the profile, the people and the history. The pages
+  redirect to the facility's home with a line saying why, and the actions
+  refuse the same way (`gateSetup`, `requireSetup`).
+- The shared passcode keeps working, so a facility that lists nobody is
+  unchanged. It acts as a lead only while no lead is listed, which is how the
+  first lead is added; whoever adds the first lead from it is signed in as
+  that lead. After that it does the daily work only. A lead signed in by
+  name, or the consultant, can turn it off, and it cannot be off with no
+  lead (`sharedOn`), so a facility is never locked out. The consultant can
+  always reset it.
+- No change to the cookie's shape. Its tag is already made from the hash of
+  the passcode that opened it (`lib/session.ts`), so the server finds whose
+  it is by trying the shared hash and each person's. Removing somebody, or
+  changing their passcode, ends their sessions at once.
+- An entry keeps who typed it (`Checkin.by`) and the list says "Entered Dec
+  22 by Sam Ortiz". The header shows who is signed in.
+- **History** (`/f/<name>/activity`, table `activity`): a line after each
+  save that changes something, with who did it and a link to where it shows.
+  Rooms, runs, entries, calendar items, ticks, sensor uploads, the profile,
+  reviews, people, passcodes and named sign-ins are recorded. Checklist ticks
+  and report drafting are not. Nothing before 2026-12-22 is there: it was
+  not recorded. A lead and the consultant read it.
+- The demo lists two crew, Sam Ortiz and Maya Chen, with public passcodes
+  (`DEMO_PEOPLE` in `lib/demo.ts`), and no lead, so the demo's shared
+  passcode still opens every screen.
+
+Not built from the review: reading an uploaded worksheet with AI. That needs
+a paid AI service called from the app, which Kevin has ruled out so far.
+
 **Photos are made smaller on the phone first** (`components/shrinkImage.ts`).
 The form now carries two photos, and the hosting refuses a request over about
 4.5 MB whole, typed readings and all. Each is redrawn at 2,200 pixels on its

@@ -51,8 +51,10 @@ const KEY: { tone: Tone; words: string }[] = [
   { tone: "none", words: "not yet, no run" },
 ];
 
-export default async function Home({ params }: { params: Promise<{ slug: string }> }) {
+export default async function Home({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ note?: string | string[] }> }) {
   const { slug } = await params;
+  // Somebody on the crew who opened a setup page lands here (lib/people.ts).
+  const crewNote = (await searchParams).note === "crew";
   const { facility, viewer, today } = await requireFacility(slug);
   const board = (await loadBoard(facility.id, today))!;
   const d = board.dash;
@@ -95,6 +97,11 @@ export default async function Home({ params }: { params: Promise<{ slug: string 
     <Shell facility={facility} viewer={viewer} backend={store.backend} current="">
       <p className="eyebrow">{fmtDay(today, { weekday: "long", month: "long", day: "numeric" })}</p>
       <h1 className="mt-2 text-3xl sm:text-4xl">{facility.name}</h1>
+      {crewNote && (
+        <p className="warn-band mt-4" role="status">
+          Rooms, runs, the profile and the people are changed by a lead or the consultant. Your sign-in does the daily work: entries, tasks and uploads.
+        </p>
+      )}
       <p className="mt-2 flex flex-wrap items-center gap-x-2 text-sm text-muted">
         <span className={`dot ${facility.readiness === "qualified" ? "dot-ok" : facility.readiness === "conditional" ? "dot-warn" : "dot-miss"}`} aria-hidden="true" />
         <span className="font-semibold text-bone">{ready.name}.</span>

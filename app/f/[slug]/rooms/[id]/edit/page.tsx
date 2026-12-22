@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Shell from "@/components/Shell";
 import RoomForm, { type Stale } from "@/components/RoomForm";
-import { requireFacility } from "@/lib/load";
+import { requireSetup } from "@/lib/load";
 import { fmtStamp } from "@/lib/dates";
 import { partById, whoSaved } from "@/lib/roomform";
 import { store } from "@/lib/store";
@@ -12,7 +12,7 @@ type Params = { params: Promise<{ slug: string; id: string }> };
 // Named for the room, behind the same door and the same checks as the page.
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug, id } = await params;
-  const { facility } = await requireFacility(slug);
+  const { facility } = await requireSetup(slug);
   const room = await store.room(id);
   if (!room || room.facilityId !== facility.id) notFound();
   return { title: `Edit ${room.name} · ${facility.name}` };
@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 export default async function EditRoom({ params, searchParams }: Params & { searchParams: Promise<{ err?: string; taken?: string; both?: string }> }) {
   const { slug, id } = await params;
   const sp = await searchParams;
-  const { facility, viewer } = await requireFacility(slug);
+  const { facility, viewer } = await requireSetup(slug);
   const room = await store.room(id);
   if (!room || room.facilityId !== facility.id) notFound();
   // Somebody saved the room after this person's form was drawn (saveRoom

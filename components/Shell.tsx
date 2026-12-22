@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { logout } from "@/app/actions";
-import type { Viewer } from "@/lib/auth";
+import { whoFor, type Viewer } from "@/lib/auth";
 import { loadChecklist } from "@/lib/board";
 import { todayIn } from "@/lib/dates";
+import { badge, canSetup } from "@/lib/people";
 import { openByRoom } from "@/lib/plan";
 import type { Backend } from "@/lib/store";
 import type { Facility } from "@/lib/types";
@@ -77,6 +78,9 @@ export default async function Shell({
   children: React.ReactNode;
 }) {
   const base = `/f/${facility.slug}`;
+  // Who is signed in (lib/people.ts): their name in the corner, and no Profile tab for the crew, who cannot open it.
+  const who = (await whoFor(facility)) ?? { viewer };
+  const tabs = canSetup(who, facility) ? TABS : TABS.filter((t) => t.href !== "/profile");
   // The grower's prompt. Loaded through the request cache, so a page that
   // already asked for the board pays nothing for this.
   const list = viewer === "client" && openToday ? await loadChecklist(facility.id, todayIn(facility.timezone)) : null;
@@ -112,7 +116,7 @@ export default async function Shell({
             aria-label="Facility"
             className="order-3 grid w-full grid-cols-[repeat(4,auto)] justify-between justify-items-start gap-x-3 sm:flex sm:flex-wrap sm:justify-start sm:gap-x-4 lg:order-none lg:w-auto lg:flex-none lg:flex-nowrap"
           >
-            {TABS.map((t) => {
+            {tabs.map((t) => {
               const active = current === t.href;
               return (
                 <Link
@@ -136,7 +140,7 @@ export default async function Shell({
                 <span aria-hidden="true">dev store</span>
               </span>
             )}
-            <span className="hidden sm:inline">{viewer === "rgs" ? "Consultant" : "Grower"}</span>
+            <span className="hidden max-w-[14rem] truncate sm:inline">{badge(who, facility)}</span>
             <form action={logout}>
               <button type="submit" className="py-2 font-semibold hover:text-bone">
                 Sign out

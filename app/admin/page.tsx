@@ -8,7 +8,7 @@ import Notice from "@/components/Notice";
 import StatusMark from "@/components/StatusMark";
 import SubmitButton from "@/components/SubmitButton";
 import { byNeed, callLine, cardTone, lastEntryLine, mailHref, plural, reportLine, roomLines, telHref, unjudgedLines } from "@/lib/consultant";
-import { DEMO_PASSCODE, DEMO_SLUG, isDemoFacility } from "@/lib/demo";
+import { DEMO_PASSCODE, DEMO_PEOPLE, DEMO_SLUG, isDemoFacility } from "@/lib/demo";
 import { loadBoards, requireAdmin } from "@/lib/load";
 import { nowOf, runEntries } from "@/lib/now";
 import { REVIEW_WINDOW_DAYS, reviewCounts, reviewLine } from "@/lib/review";
@@ -280,7 +280,8 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
             {demo && !isDemoFacility(demo) ? null : (
               <>
                 {demo ? " Its grower sign-in is " : " Loading it adds it to this page. Its grower sign-in will be "}
-                <code className="text-bone">{DEMO_SLUG}</code>, passcode <code className="text-bone">{DEMO_PASSCODE}</code>.
+                <code className="text-bone">{DEMO_SLUG}</code>, passcode <code className="text-bone">{DEMO_PASSCODE}</code>. Two of its crew sign in by name, with{" "}
+                <code className="text-bone">{DEMO_PEOPLE[0].passcode}</code> and <code className="text-bone">{DEMO_PEOPLE[1].passcode}</code>.
               </>
             )}
           </p>

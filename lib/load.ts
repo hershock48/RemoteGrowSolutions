@@ -2,7 +2,8 @@ import "server-only";
 
 import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
-import { doorFor, isAdmin, viewerFor, type Viewer } from "./auth";
+import { doorFor, isAdmin, whoFor, type Viewer } from "./auth";
+import { canSetup, type Who } from "./people";
 import { store } from "./store";
 import { addDays, todayIn, weekStart } from "./dates";
 import { nowOf, runEntries } from "./now";
@@ -15,7 +16,7 @@ import type { CalEvent, Checkin, Cycle, Facility, Room } from "./types";
  * written once.
  */
 
-export type Access = { facility: Facility; viewer: Viewer; today: string };
+export type Access = { facility: Facility; viewer: Viewer; today: string; who: Who };
 
 /** Load the facility and decide who is looking, or send them to the right door and, after it, back here. */
 export async function requireFacility(slug: string): Promise<Access> {
@@ -24,9 +25,19 @@ export async function requireFacility(slug: string): Promise<Access> {
     if (await isAdmin()) notFound();
     redirect(await doorFor(slug));
   }
-  const viewer = await viewerFor(facility);
-  if (!viewer) redirect(await doorFor(facility.slug));
-  return { facility, viewer, today: todayIn(facility.timezone) };
+  const who = await whoFor(facility);
+  if (!who) redirect(await doorFor(facility.slug));
+  return { facility, viewer: who.viewer, today: todayIn(facility.timezone), who };
+}
+
+/**
+ * A setup page: rooms, the profile, the people (lib/people.ts). Somebody on
+ * the crew is sent to the facility's home, which says why.
+ */
+export async function requireSetup(slug: string): Promise<Access> {
+  const a = await requireFacility(slug);
+  if (!canSetup(a.who, a.facility)) redirect(`/f/${a.facility.slug}?note=crew`);
+  return a;
 }
 
 export async function requireAdmin(next = "/admin"): Promise<void> {

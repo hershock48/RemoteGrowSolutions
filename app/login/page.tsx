@@ -8,7 +8,7 @@ import PasscodeField from "@/components/PasscodeField";
 import SubmitButton from "@/components/SubmitButton";
 import { clientLogin } from "@/app/actions";
 import { clientSlug, isClientOf, isDemoDeployment } from "@/lib/auth";
-import { DEMO_PASSCODE, DEMO_SLUG } from "@/lib/demo";
+import { DEMO_PASSCODE, DEMO_PEOPLE, DEMO_SLUG } from "@/lib/demo";
 import { q, SLUG } from "@/lib/forms";
 import { facilityOf, facilityPath, GROWER_LIMITS, leftLine, readCount, waitLine } from "@/lib/signin";
 import { store } from "@/lib/store";
@@ -62,7 +62,7 @@ export default async function Login({ searchParams }: { searchParams: SP }) {
             {demo && (
               <p className="rounded-lg border border-line bg-ink px-4 py-3 text-sm text-muted">
                 Demo deployment, sample data that resets on its own. Sign-in name <code className="text-bone">{DEMO_SLUG}</code>, passcode{" "}
-                <code className="text-bone">{DEMO_PASSCODE}</code>.
+                <code className="text-bone">{DEMO_PASSCODE}</code>. To sign in as one of its crew by name, use <code className="text-bone">{DEMO_PEOPLE[0].passcode}</code>.
               </p>
             )}
             {next && <input type="hidden" name="next" value={next} />}

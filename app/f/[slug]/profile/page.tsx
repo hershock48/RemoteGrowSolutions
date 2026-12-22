@@ -5,12 +5,13 @@ import ConfirmButton from "@/components/ConfirmButton";
 import KeepTyped from "@/components/KeepTyped";
 import Notice from "@/components/Notice";
 import PasscodeReset from "@/components/PasscodeReset";
+import PeopleCard from "@/components/PeopleCard";
 import StatusMark from "@/components/StatusMark";
 import SubmitButton from "@/components/SubmitButton";
 import TimezoneSelect from "@/components/TimezoneSelect";
 import { checkSensorKey, saveProfile, saveSensors, saveTasks } from "@/app/f/actions";
 import { PASSCODE_MIN } from "@/lib/auth";
-import { requireFacility } from "@/lib/load";
+import { requireSetup } from "@/lib/load";
 import { LIVE_LINK_PATTERN, rowName, savedLines } from "@/lib/livelink";
 import { secretsReady } from "@/lib/secret";
 import { store } from "@/lib/store";
@@ -22,12 +23,13 @@ import { ACCESS_OPTIONS, EQUIPMENT_CATEGORIES, levelOf, LIVE_PLATFORMS, READINES
 import { AUTO_LABEL, DEFAULT_TASKS } from "@/lib/tasks";
 
 type Params = { params: Promise<{ slug: string }> };
-type Query = { saved?: string; err?: string; https?: string; kept?: string; nokey?: string; row?: string };
+type Query = { saved?: string; err?: string; perr?: string; https?: string; kept?: string; nokey?: string; row?: string };
 type Search = { searchParams: Promise<{ [K in keyof Query]?: string | string[] }> };
 
 // One gate per request, shared by the title and the page. The title names the
-// facility, so it goes through the same door as the page.
-const access = cache(requireFacility);
+// facility, so it goes through the same door as the page. The profile is
+// setup, so the crew is sent to the facility's home (lib/people.ts).
+const access = cache(requireSetup);
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { facility } = await access((await params).slug);
@@ -100,7 +102,7 @@ export default async function Profile({ params, searchParams }: Params & Search)
   // A name given twice in a hand-made address arrives as a list, which failed
   // the page (rowsIn splits a string). The first one counts.
   const sp: Query = Object.fromEntries(Object.entries(await searchParams).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
-  const { facility: f, viewer } = await access(slug);
+  const { facility: f, viewer, who } = await access(slug);
   const qte = quote(f.lightsTotal, f.flowerRooms);
   const ready = READINESS[f.readiness];
   const tasks = f.tasks?.length ? f.tasks : DEFAULT_TASKS;
@@ -525,6 +527,8 @@ export default async function Profile({ params, searchParams }: Params & Search)
           </ul>
         )}
       </section>
+
+      <PeopleCard facility={f} who={who} saved={sp.saved} problem={sp.perr} />
 
       {viewer === "rgs" && <PasscodeReset slug={f.slug} minLength={PASSCODE_MIN} />}
     </Shell>

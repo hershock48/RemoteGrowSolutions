@@ -1,20 +1,20 @@
 import type { Metadata } from "next";
 import Shell from "@/components/Shell";
 import RoomForm from "@/components/RoomForm";
-import { requireFacility } from "@/lib/load";
+import { requireSetup } from "@/lib/load";
 import { store } from "@/lib/store";
 
 type Params = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
-  const { facility } = await requireFacility((await params).slug);
+  const { facility } = await requireSetup((await params).slug);
   return { title: `Add a room · ${facility.name}` };
 }
 
 export default async function NewRoom({ params, searchParams }: Params & { searchParams: Promise<{ err?: string }> }) {
   const { slug } = await params;
   const sp = await searchParams;
-  const { facility, viewer } = await requireFacility(slug);
+  const { facility, viewer } = await requireSetup(slug);
   return (
     <Shell facility={facility} viewer={viewer} backend={store.backend} current="/rooms">
       <p className="eyebrow">New room</p>
