@@ -140,6 +140,8 @@ export default async function Shell({
                 <span aria-hidden="true">dev store</span>
               </span>
             )}
+            {/* On a phone the header has room for a name only: a person signed in by name sees it there, since the entry they save is filed under it. */}
+            {"person" in who && who.person && <span className="max-w-[7.5rem] truncate sm:hidden">{who.person.name}</span>}
             <span className="hidden max-w-[14rem] truncate sm:inline">{badge(who, facility)}</span>
             <form action={logout}>
               <button type="submit" className="py-2 font-semibold hover:text-bone">
