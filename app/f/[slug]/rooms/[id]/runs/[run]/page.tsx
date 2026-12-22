@@ -15,6 +15,7 @@ import StatusMark from "@/components/StatusMark";
 import { BoxError, RunDate } from "@/components/RunFields";
 import { refileRun, removeRun, saveRun } from "@/app/f/actions";
 import { requireFacility } from "@/lib/load";
+import { canSetup } from "@/lib/people";
 import { store } from "@/lib/store";
 import { isOutside } from "@/lib/chart";
 import { addDays, diffDays, flowerDay, fmtDay, fmtShortDate, fmtStamp } from "@/lib/dates";
@@ -67,7 +68,9 @@ const FIELDS: RunField[] = ["flipDate", "plannedHarvest", "harvestedOn", "dryGra
 export default async function RunPage({ params, searchParams }: { params: Params; searchParams: Promise<{ saved?: string; err?: string; with?: string; at?: string; correct?: string; n?: string; sensor?: string | string[] }> }) {
   const { slug, id, run } = await params;
   const sp = await searchParams;
-  const { facility, viewer, today, room, cycle } = await load(slug, id, run);
+  const { facility, viewer, today, room, cycle, who } = await load(slug, id, run);
+  // Correcting, refiling and removing a run are setup, which the crew does not change (lib/people.ts).
+  const setup = canSetup(who, facility);
 
   const base = `/f/${facility.slug}`;
   const roomHref = `${base}/rooms/${room.id}`;
@@ -155,7 +158,7 @@ export default async function RunPage({ params, searchParams }: { params: Params
   const strayFrom = [...new Set(strayed.map((c) => inRange.find((x) => x.id === c.id)?.cycleId))].map((id) => roomRuns.find((r) => r.id === id));
   const strayN = strayed.length;
   const strayDays = strayN === 2 ? strayed.map((c) => fmtShortDate(c.day, today)).join(" and ") : strayN === 1 ? fmtShortDate(strayed[0].day, today) : strayN ? `${fmtShortDate(strayed[0].day, today)} to ${fmtShortDate(strayed[strayN - 1].day, today)}` : "";
-  const strayText = strayN > 0 && (
+  const strayText = strayN > 0 && setup && (
     <>
       {strayN === 1 ? `The entry for ${strayDays} is on this run's days, but it is filed under` : `${strayN === 2 ? "The entries for" : `The ${strayN} entries from`} ${strayDays} are on this run's days, but they are filed under`}{" "}
       {strayFrom.length === 1 && strayFrom[0] ? strayFrom[0].genetic || "an earlier run" : "an earlier run"}. Only that run&apos;s page shows {strayN === 1 ? "it" : "them"}.
@@ -257,78 +260,80 @@ export default async function RunPage({ params, searchParams }: { params: Params
       </dl>
 
       {/* ── Correct this run ── */}
-      <details id="correct" open={!!sp.err || sp.correct === "1" || undefined} className="card mt-6 scroll-mt-28 px-4 py-2 sm:px-5">
-        <summary className="cursor-pointer py-2 text-sm font-semibold text-flare">Correct this run</summary>
-        <div className="pb-3">
-          <p className="mt-1 max-w-3xl text-sm text-muted">
-            {on
-              ? "The flip and the planned harvest on the calendar move with these dates, and every entry from the flip on is filed under this run."
-              : "The flip and the harvest on the calendar move with these dates, and every entry from the flip to the harvest is filed under this run."}
-          </p>
-          {err && !beside && (
-            <Notice tone="error" className="mt-3">
-              {err}
-            </Notice>
-          )}
-          <form action={saveRun} className="mt-4 grid gap-4 sm:grid-cols-2">
-            <KeepTyped id={`${facility.slug}:run:${cycle.id}`} done={sp.saved === "run"} />
-            <input type="hidden" name="slug" value={facility.slug} />
-            <input type="hidden" name="cycleId" value={cycle.id} />
-            <input type="hidden" name="status" value={cycle.status} />
-            <div className="sm:col-span-2">
-              <label className="label" htmlFor="genetic">
-                Genetic
-              </label>
-              <input id="genetic" name="genetic" className="field" defaultValue={cycle.genetic} maxLength={120} />
-            </div>
-            <RunDate id="flipDate" label="Flip date" defaultValue={cycle.flipDate} max={today} error={boxErr("flipDate")} />
-            {on ? (
-              <RunDate id="plannedHarvest" label="Planned harvest" defaultValue={cycle.plannedHarvest} hint={`Blank uses the ${room.flowerDays}-day flower duration on the room profile.`} error={boxErr("plannedHarvest")} />
-            ) : (
-              <>
-                <RunDate id="harvestedOn" label="Harvested on" defaultValue={cycle.harvestedOn} max={today} error={boxErr("harvestedOn")} />
-                <div>
-                  <label className="label" htmlFor="dryGrams">
-                    Dry weight, grams (optional)
-                  </label>
-                  <input
-                    id="dryGrams"
-                    name="dryGrams"
-                    type="number"
-                    inputMode="decimal"
-                    min={0}
-                    step="any"
-                    className="field"
-                    defaultValue={cycle.outcome?.dryGrams ?? ""}
-                    aria-invalid={boxErr("dryGrams") ? true : undefined}
-                    aria-describedby={boxErr("dryGrams") ? "dryGrams-err" : undefined}
-                  />
-                  <BoxError id="dryGrams-err" text={boxErr("dryGrams")} />
-                </div>
-                <div>
-                  <label className="label" htmlFor="cnote">
-                    Note
-                  </label>
-                  <input id="cnote" name="note" className="field" maxLength={1000} defaultValue={cycle.outcome?.note ?? ""} />
-                </div>
-              </>
+      {setup && (
+        <details id="correct" open={!!sp.err || sp.correct === "1" || undefined} className="card mt-6 scroll-mt-28 px-4 py-2 sm:px-5">
+          <summary className="cursor-pointer py-2 text-sm font-semibold text-flare">Correct this run</summary>
+          <div className="pb-3">
+            <p className="mt-1 max-w-3xl text-sm text-muted">
+              {on
+                ? "The flip and the planned harvest on the calendar move with these dates, and every entry from the flip on is filed under this run."
+                : "The flip and the harvest on the calendar move with these dates, and every entry from the flip to the harvest is filed under this run."}
+            </p>
+            {err && !beside && (
+              <Notice tone="error" className="mt-3">
+                {err}
+              </Notice>
             )}
-            <div className="sm:col-span-2">
-              <SubmitButton>Save the run</SubmitButton>
-            </div>
-          </form>
-          {removable && (
-            <form action={removeRun} className="mt-5 border-t border-line pt-4">
+            <form action={saveRun} className="mt-4 grid gap-4 sm:grid-cols-2">
+              <KeepTyped id={`${facility.slug}:run:${cycle.id}`} done={sp.saved === "run"} />
               <input type="hidden" name="slug" value={facility.slug} />
               <input type="hidden" name="cycleId" value={cycle.id} />
-              <p className="max-w-3xl text-sm text-muted">This run holds no entry, and no dry weight or note from a harvest, so it can be removed. Its flip and planned harvest leave the calendar with it.</p>
-              <div className="mt-3">
-                <ConfirmButton confirmText="Press again to remove the run">Remove this run</ConfirmButton>
+              <input type="hidden" name="status" value={cycle.status} />
+              <div className="sm:col-span-2">
+                <label className="label" htmlFor="genetic">
+                  Genetic
+                </label>
+                <input id="genetic" name="genetic" className="field" defaultValue={cycle.genetic} maxLength={120} />
+              </div>
+              <RunDate id="flipDate" label="Flip date" defaultValue={cycle.flipDate} max={today} error={boxErr("flipDate")} />
+              {on ? (
+                <RunDate id="plannedHarvest" label="Planned harvest" defaultValue={cycle.plannedHarvest} hint={`Blank uses the ${room.flowerDays}-day flower duration on the room profile.`} error={boxErr("plannedHarvest")} />
+              ) : (
+                <>
+                  <RunDate id="harvestedOn" label="Harvested on" defaultValue={cycle.harvestedOn} max={today} error={boxErr("harvestedOn")} />
+                  <div>
+                    <label className="label" htmlFor="dryGrams">
+                      Dry weight, grams (optional)
+                    </label>
+                    <input
+                      id="dryGrams"
+                      name="dryGrams"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      step="any"
+                      className="field"
+                      defaultValue={cycle.outcome?.dryGrams ?? ""}
+                      aria-invalid={boxErr("dryGrams") ? true : undefined}
+                      aria-describedby={boxErr("dryGrams") ? "dryGrams-err" : undefined}
+                    />
+                    <BoxError id="dryGrams-err" text={boxErr("dryGrams")} />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="cnote">
+                      Note
+                    </label>
+                    <input id="cnote" name="note" className="field" maxLength={1000} defaultValue={cycle.outcome?.note ?? ""} />
+                  </div>
+                </>
+              )}
+              <div className="sm:col-span-2">
+                <SubmitButton>Save the run</SubmitButton>
               </div>
             </form>
-          )}
-        </div>
-      </details>
+            {removable && (
+              <form action={removeRun} className="mt-5 border-t border-line pt-4">
+                <input type="hidden" name="slug" value={facility.slug} />
+                <input type="hidden" name="cycleId" value={cycle.id} />
+                <p className="max-w-3xl text-sm text-muted">This run holds no entry, and no dry weight or note from a harvest, so it can be removed. Its flip and planned harvest leave the calendar with it.</p>
+                <div className="mt-3">
+                  <ConfirmButton confirmText="Press again to remove the run">Remove this run</ConfirmButton>
+                </div>
+              </form>
+            )}
+          </div>
+        </details>
+      )}
 
       {entries.length === 0 ? (
         <>

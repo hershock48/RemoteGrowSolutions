@@ -119,7 +119,8 @@ export async function clientLogin(fd: FormData): Promise<void> {
   const f = tried.ok;
   const person = whose.get(f.id)?.person;
   await setClientCookie(f, person);
-  if (person) await store.logActivity(activity(f.id, { viewer: "client", person }, "signed in"));
+  // A history line that cannot be written never keeps somebody out.
+  if (person) await store.logActivity(activity(f.id, { viewer: "client", person }, "signed in")).catch((e) => console.error("[rgs] the history line was not written:", e));
   redirect(facilityPath(next, f.slug) ? next : `/f/${f.slug}`);
 }
 

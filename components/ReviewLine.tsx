@@ -96,9 +96,9 @@ export function ReviewForm({ c, action, slug, back, today }: { c: Checkin; actio
       </SubmitButton>
     </form>
   );
-  if (status === "unreviewed") return <div className="mt-3 border-t border-line/60 pt-1">{form}</div>;
+  if (status === "unreviewed") return <div className="mt-3 border-t border-line/60 pt-1 print:hidden">{form}</div>;
   return (
-    <details className="mt-3 border-t border-line/60 pt-2">
+    <details className="mt-3 border-t border-line/60 pt-2 print:hidden">
       <summary className="hit inline-block cursor-pointer py-1 text-xs font-semibold text-muted hover:text-bone">Add a note or an action</summary>
       {form}
     </details>

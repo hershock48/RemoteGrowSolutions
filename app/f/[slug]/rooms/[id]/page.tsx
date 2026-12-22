@@ -24,6 +24,7 @@ import { deleteEvent, endCycle, saveEvent, startCycle, toggleEvent, uploadSeries
 import { loadBoard } from "@/lib/board";
 import { FIRST_DAY, firstParam, LAST_DAY, laterOnRoom } from "@/lib/calendar";
 import { requireFacility } from "@/lib/load";
+import { canSetup } from "@/lib/people";
 import { store } from "@/lib/store";
 import { addDays, daysAgo, diffDays, flowerDay, fmtDay, fmtDayName, fmtShortDate, fmtWhen, isISODate, minutesNowIn } from "@/lib/dates";
 import { nowOf, runEntries as currentRun, type Reading } from "@/lib/now";
@@ -95,7 +96,9 @@ const RUN_SAVED = new Set(["run", "harvest", "removed", "reopened"]);
 export default async function RoomPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ saved?: string; err?: string; day?: string; item?: string; sensor?: string | string[]; run?: string; with?: string }> }) {
   const { slug, id } = await params;
   const sp = await searchParams;
-  const { facility, viewer, today } = await requireFacility(slug);
+  const { facility, viewer, today, who } = await requireFacility(slug);
+  // Rooms and runs are setup, which the crew does not change (lib/people.ts): they are not offered its buttons.
+  const setup = canSetup(who, facility);
   const room = await store.room(id);
   if (!room || room.facilityId !== facility.id) notFound();
   const [cycle, checkins, cycles, open, upcoming, spans, board, withEntries, rooms] = await Promise.all([
@@ -245,7 +248,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
   const other = sp.with ? (cycles.find((c) => c.id === sp.with && c.roomId === room.id) ?? null) : null;
   const runErr = runErrText(sp.err, { run: named ?? cycle, other, today });
   const runField: RunField | undefined = sp.err === "overlap" ? "flipDate" : sp.err ? RUN_ERR_FIELD[sp.err] : undefined;
-  const startForm = !cycle && room.kind === "flower";
+  const startForm = !cycle && room.kind === "flower" && setup;
   const besideBox = !!runErr && !!runField && (startForm ? runField === "flipDate" || runField === "plannedHarvest" : !!cycle && (runField === "harvestedOn" || runField === "dryGrams"));
   const boxErr = (f: RunField) => (besideBox && runField === f ? runErr : null);
   const savedRun = sp.saved && RUN_SAVED.has(sp.saved) ? sp.saved : null;
@@ -312,9 +315,11 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
               Enter data
             </Link>
           )}
-          <Link href={`${here}/edit`} className="btn-ghost">
-            Edit room profile
-          </Link>
+          {setup && (
+            <Link href={`${here}/edit`} className="btn-ghost">
+              Edit room profile
+            </Link>
+          )}
         </div>
       </div>
 
@@ -398,9 +403,11 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         <div className="card p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="eyebrow">Room profile</h2>
-            <Link href={`${here}/edit`} className="py-1 text-xs font-semibold text-flare hover:underline">
-              Edit the room profile
-            </Link>
+            {setup && (
+              <Link href={`${here}/edit`} className="py-1 text-xs font-semibold text-flare hover:underline">
+                Edit the room profile
+              </Link>
+            )}
           </div>
           <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5 text-sm">
             {!advisory && (
@@ -958,49 +965,53 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
                 <Link href={runHref(cycle.id)} className="py-1 font-semibold text-flare hover:underline">
                   Everything from this run
                 </Link>
-                <Link href={`${runHref(cycle.id)}?correct=1#correct`} className="py-1 font-semibold text-flare hover:underline">
-                  Correct this run
-                </Link>
+                {setup && (
+                  <Link href={`${runHref(cycle.id)}?correct=1#correct`} className="py-1 font-semibold text-flare hover:underline">
+                    Correct this run
+                  </Link>
+                )}
               </p>
-              <details className="mt-3" open={besideBox || undefined}>
-                <summary className="cursor-pointer py-2 text-sm font-semibold text-flare">Record the harvest</summary>
-                <form action={endCycle} className="mt-2 space-y-3">
-                  <KeepTyped id={endKeep(cycle.id)} />
-                  <OnceToken />
-                  <input type="hidden" name="slug" value={facility.slug} />
-                  <input type="hidden" name="cycleId" value={cycle.id} />
-                  <RunDate id="harvestedOn" label="Harvested on" defaultValue={today} min={cycle.flipDate} max={today} error={boxErr("harvestedOn")} />
-                  <div>
-                    <label className="label" htmlFor="dryGrams">
-                      Dry weight, grams (optional)
-                    </label>
-                    <input
-                      id="dryGrams"
-                      name="dryGrams"
-                      type="number"
-                      inputMode="decimal"
-                      min={0}
-                      step="any"
-                      className="field"
-                      aria-invalid={boxErr("dryGrams") ? true : undefined}
-                      aria-describedby={boxErr("dryGrams") ? "dryGrams-err" : "dryGrams-hint"}
-                    />
-                    <span id="dryGrams-hint" className="hint">
-                      Feeds the grams per square foot on the quarterly report.
-                    </span>
-                    <BoxError id="dryGrams-err" text={boxErr("dryGrams")} />
-                  </div>
-                  <div>
-                    <label className="label" htmlFor="cnote">
-                      Note
-                    </label>
-                    <input id="cnote" name="note" className="field" maxLength={1000} />
-                  </div>
-                  <SubmitButton className="btn-ghost w-full" pendingText="Closing the run…">
-                    Close this run
-                  </SubmitButton>
-                </form>
-              </details>
+              {setup && (
+                <details className="mt-3" open={besideBox || undefined}>
+                  <summary className="cursor-pointer py-2 text-sm font-semibold text-flare">Record the harvest</summary>
+                  <form action={endCycle} className="mt-2 space-y-3">
+                    <KeepTyped id={endKeep(cycle.id)} />
+                    <OnceToken />
+                    <input type="hidden" name="slug" value={facility.slug} />
+                    <input type="hidden" name="cycleId" value={cycle.id} />
+                    <RunDate id="harvestedOn" label="Harvested on" defaultValue={today} min={cycle.flipDate} max={today} error={boxErr("harvestedOn")} />
+                    <div>
+                      <label className="label" htmlFor="dryGrams">
+                        Dry weight, grams (optional)
+                      </label>
+                      <input
+                        id="dryGrams"
+                        name="dryGrams"
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        step="any"
+                        className="field"
+                        aria-invalid={boxErr("dryGrams") ? true : undefined}
+                        aria-describedby={boxErr("dryGrams") ? "dryGrams-err" : "dryGrams-hint"}
+                      />
+                      <span id="dryGrams-hint" className="hint">
+                        Feeds the grams per square foot on the quarterly report.
+                      </span>
+                      <BoxError id="dryGrams-err" text={boxErr("dryGrams")} />
+                    </div>
+                    <div>
+                      <label className="label" htmlFor="cnote">
+                        Note
+                      </label>
+                      <input id="cnote" name="note" className="field" maxLength={1000} />
+                    </div>
+                    <SubmitButton className="btn-ghost w-full" pendingText="Closing the run…">
+                      Close this run
+                    </SubmitButton>
+                  </form>
+                </details>
+              )}
             </>
           ) : (
             <>

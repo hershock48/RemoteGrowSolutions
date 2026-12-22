@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { doorFor, hashPasscode, isAdmin, newSalt, PASSCODE_MIN, setClientCookie, whoFor, whoMatches, type Viewer } from "@/lib/auth";
+import { doorFor, hashPasscode, isAdmin, newSalt, PASSCODE_MIN, personMatches, setClientCookie, whoFor, whoMatches, type Viewer } from "@/lib/auth";
 import { addDays, diffDays, fmtDayName, isISODate, todayIn, weekStart } from "@/lib/dates";
 import { int, num, q, safePath, SLUG, slugify, str } from "@/lib/forms";
 import { parseActions, planCallSync } from "@/lib/calls";
@@ -1203,7 +1203,7 @@ export async function resetPasscode(_prev: PasscodeReply, fd: FormData): Promise
   const { facility, who } = await gateAdmin(str(fd, "slug", 40));
   const passcode = str(fd, "passcode", 200);
   // Not one a person here already signs in with: the door could not tell the two apart.
-  if (passcode.length < PASSCODE_MIN || whoMatches({ ...facility, sharedOff: true }, passcode)) return { err: "passcode" };
+  if (passcode.length < PASSCODE_MIN || personMatches(facility, passcode)) return { err: "passcode" };
   const salt = newSalt();
   await store.saveFacility({ ...facility, passcodeSalt: salt, passcodeHash: hashPasscode(salt, passcode), updatedAt: Date.now() });
   await record({ facility, who }, "reset the shared passcode");
@@ -1226,12 +1226,13 @@ export async function addPerson(fd: FormData): Promise<void> {
   const role = str(fd, "role", 10) === "lead" ? "lead" : "crew";
   const passcode = str(fd, "passcode", 200);
   const refuse = (err: PersonProblem): never => redirect(peopleBack(facility.slug, { err }));
+  // A second press of the same send: the first one is adding them.
+  if (!(await once(fd.get("once")))) redirect(peopleBack(facility.slug, { saved: "person" }));
   if (people(facility).length >= MAX_PEOPLE) refuse("full");
   const named = nameProblem(facility, name);
   if (named) refuse(named);
   // A passcode that already opens this facility would sign the new person in as somebody else.
   if (passcode.length < PERSON_PASSCODE_MIN || whoMatches({ ...facility, sharedOff: false }, passcode)) refuse("passcode");
-  if (!(await once(fd.get("once")))) redirect(peopleBack(facility.slug, { saved: "person" }));
   const salt = newSalt();
   const person: Person = { id: newId("per"), name, role, passcodeSalt: salt, passcodeHash: hashPasscode(salt, passcode), addedAt: Date.now() };
   const saved = { ...facility, people: [...people(facility), person], updatedAt: Date.now() };

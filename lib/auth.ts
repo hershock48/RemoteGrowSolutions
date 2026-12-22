@@ -171,6 +171,13 @@ export function whoMatches(f: Facility, candidate: string): { person?: Person } 
   return hit;
 }
 
+/** Whether the passcode is one a person listed at the facility signs in with. */
+export function personMatches(f: Facility, candidate: string): boolean {
+  let hit = false;
+  for (const p of people(f)) if (same(hashPasscode(p.passcodeSalt, candidate), p.passcodeHash)) hit = true;
+  return hit;
+}
+
 /**
  * The session cookie's tag is made from the hash of the passcode that opened
  * it (lib/session.ts), so the cookie says whose it is with nothing added to

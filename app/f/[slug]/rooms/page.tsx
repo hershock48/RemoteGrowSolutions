@@ -4,6 +4,7 @@ import Shell from "@/components/Shell";
 import StatusMark from "@/components/StatusMark";
 import { loadBoard } from "@/lib/board";
 import { requireFacility } from "@/lib/load";
+import { canSetup } from "@/lib/people";
 import { nowOf, runEntries, type Reading } from "@/lib/now";
 import { store } from "@/lib/store";
 import { daysAgo, flowerDay, fmtShortDate } from "@/lib/dates";
@@ -33,7 +34,8 @@ const show = (v: number | undefined, digits?: number) => (v === undefined ? "" :
 
 export default async function Rooms({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const { facility, viewer, today } = await requireFacility(slug);
+  const { facility, viewer, today, who } = await requireFacility(slug);
+  const setup = canSetup(who, facility);
   const board = (await loadBoard(facility.id, today))!;
   const d = board.dash;
   const all = await store.rooms(facility.id);
@@ -55,9 +57,11 @@ export default async function Rooms({ params }: { params: Promise<{ slug: string
               Compare runs
             </Link>
           )}
-          <Link href={`${base}/rooms/new`} className="btn-primary">
-            Add a room
-          </Link>
+          {setup && (
+            <Link href={`${base}/rooms/new`} className="btn-primary">
+              Add a room
+            </Link>
+          )}
         </div>
       </div>
 

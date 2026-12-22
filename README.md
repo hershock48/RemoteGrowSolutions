@@ -256,6 +256,9 @@ the software could only say "the grower".
   reviews, people, passcodes and named sign-ins are recorded. Checklist ticks
   and report drafting are not. Nothing before 2026-12-22 is there: it was
   not recorded. A lead and the consultant read it.
+- The crew is not offered the setup's buttons: Add a room, Edit the room
+  profile, Record the harvest, the start-a-run form and Correct this run are
+  left off their pages, and the Profile tab is left off their header.
 - The demo lists two crew, Sam Ortiz and Maya Chen, with public passcodes
   (`DEMO_PEOPLE` in `lib/demo.ts`), and no lead, so the demo's shared
   passcode still opens every screen.

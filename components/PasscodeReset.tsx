@@ -85,7 +85,7 @@ export default function PasscodeReset({ slug, minLength }: { slug: string; minLe
       )}
       {refused && (
         <div id="new-passcode-error" className="mb-5">
-          <Notice tone="error">The passcode needs at least {minLength} characters. Nothing was changed.</Notice>
+          <Notice tone="error">The passcode needs at least {minLength} characters, and it cannot be one a person listed here already signs in with. Nothing was changed.</Notice>
         </div>
       )}
       <label className="label" htmlFor="new-passcode">
