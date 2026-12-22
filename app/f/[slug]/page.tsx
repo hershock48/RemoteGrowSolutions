@@ -4,9 +4,11 @@ import Shell from "@/components/Shell";
 import RoomVisual from "@/components/RoomVisual";
 import StatusMark, { type Tone } from "@/components/StatusMark";
 import { TodayList, WeekStrip } from "@/components/TaskList";
+import TodayPanel from "@/components/TodayPanel";
 import { loadBoard } from "@/lib/board";
 import { requireFacility } from "@/lib/load";
 import { nowOf, runEntries } from "@/lib/now";
+import { REVIEW_WINDOW_DAYS } from "@/lib/review";
 import { readingMarks, type Mark } from "@/lib/rules";
 import { store } from "@/lib/store";
 import { addDays, daysAgo, fmtDay, fmtShortDate, minutesNowIn } from "@/lib/dates";
@@ -63,12 +65,15 @@ export default async function Home({ params, searchParams }: { params: Promise<{
   // Facility dates read their own window: everything still open from before
   // today, then two weeks ahead. The dashboard's events stop at Sunday and
   // keep nothing late, so a late item and next Monday's both said "Nothing scheduled".
-  const [[latestReport], approvedReports, calls, before, ahead] = await Promise.all([
+  const [[latestReport], approvedReports, calls, before, ahead, reviewWindow, reviewActions] = await Promise.all([
     store.reports(facility.id, { approved: viewer !== "rgs", limit: 1 }),
     store.countReports(facility.id, { approved: true }),
     store.countCalls(facility.id),
     store.openEventsBefore(facility.id, today),
     store.eventsBetween(facility.id, today, addDays(today, 13)),
+    // For the panel at the top (components/TodayPanel.tsx): what waits for review, and what is with the grower.
+    store.checkinsBetween(facility.id, addDays(today, -REVIEW_WINDOW_DAYS), today),
+    store.openReviewActionsOf(facility.id),
   ]);
   const base = `/f/${facility.slug}`;
   const flower = d.rooms.filter((r) => r.kind === "flower");
@@ -113,71 +118,20 @@ export default async function Home({ params, searchParams }: { params: Promise<{
         </p>
       )}
 
-      {/* ── The facility, first, on both sides. A long email or a pasted link breaks where it must instead of pushing the page sideways. ── */}
-      <section className="card mt-6 grid gap-x-10 gap-y-5 p-5 [overflow-wrap:anywhere] sm:p-6 md:grid-cols-[1.2fr_1fr]" aria-label="Facility profile">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="eyebrow">Facility profile</h2>
-            <Link href={`${base}/profile`} className="py-1 text-xs font-semibold text-flare hover:underline">
-              Edit the profile
-            </Link>
-          </div>
-          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-            <dt className="text-muted">Contact</dt>
-            <dd className="text-bone">{[facility.contact, facility.phone, facility.email].filter(Boolean).join(" · ") || "Not filled in yet"}</dd>
-            <dt className="text-muted">Where</dt>
-            <dd className="text-bone">{facility.state || "Not filled in yet"}</dd>
-            {/* Counts left blank at onboarding are stored as 0, and printed "0 flower" above three flower rooms. */}
-            <dt className="text-muted">Rooms</dt>
-            <dd className="text-bone">
-              {typedRooms || "Not filled in yet"}
-              {flower.length > 0 && flower.length !== facility.flowerRooms && (
-                <span className="text-muted">
-                  {" "}
-                  · {flower.length} flower room{flower.length === 1 ? "" : "s"} added here
-                </span>
-              )}
-            </dd>
-            <dt className="text-muted">Lights</dt>
-            <dd className="text-bone">
-              {facility.lightsTotal ? `${facility.lightsTotal} flowering${facility.canopySqft ? ` over ${facility.canopySqft.toLocaleString("en-US")} sq ft` : ""}` : "Not filled in yet"}
-            </dd>
-            <dt className="text-muted">Irrigation</dt>
-            <dd className="text-bone">{facility.equipment.irrigation || "Not filled in yet"}</dd>
-          </dl>
-        </div>
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="eyebrow">Sensor platforms</h2>
-            <Link href={`${base}/profile#sensors`} className="py-1 text-xs font-semibold text-flare hover:underline">
-              {sensors.length ? "Edit the platforms" : "Add a platform"}
-            </Link>
-          </div>
-          {sensors.length ? (
-            <ul className="mt-3 space-y-2 text-sm">
-              {sensors.map((s, i) => (
-                <li key={i} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                  <span className="flex items-center gap-2 font-semibold text-bone">
-                    <span className={`dot ${s.liveUrl || s.key ? "dot-ok" : "dot-warn"}`} aria-hidden="true" />
-                    {s.platform}
-                  </span>
-                  <span className="text-muted">
-                    {s.access || "Access not set up"}
-                    {s.key ? " · API key on file" : ""}
-                  </span>
-                  {s.liveUrl && (
-                    <a href={s.liveUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-flare hover:underline">
-                      Open {s.platform} live graphs
-                    </a>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-3 text-sm text-muted">{facility.equipment.sensors || "No platform recorded yet. Aroya, Growlink and TrolMaster are set up on the profile."}</p>
-          )}
-        </div>
-      </section>
+      <TodayPanel
+        slug={facility.slug}
+        viewer={viewer}
+        today={today}
+        boards={board.rooms}
+        rooms={d.rooms}
+        states={d.states}
+        activeCycle={d.activeCycle}
+        recent={d.recent}
+        flags={d.flags}
+        entries={reviewWindow}
+        actions={reviewActions}
+        facilityDue={board.facilityDue}
+      />
 
       {onboarding && (
         <ol className="card mt-6 grid gap-px overflow-hidden bg-line sm:grid-cols-4">
@@ -391,6 +345,72 @@ export default async function Home({ params, searchParams }: { params: Promise<{
           )}
         </section>
       </div>
+
+      {/* ── The facility's own record, at the foot since 2026-12-22: the panel at the top is what gets acted on. A long email or a pasted link breaks where it must instead of pushing the page sideways. ── */}
+      <section className="card mt-12 grid gap-x-10 gap-y-5 p-5 [overflow-wrap:anywhere] sm:p-6 md:grid-cols-[1.2fr_1fr]" aria-label="Facility profile">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="eyebrow">Facility profile</h2>
+            <Link href={`${base}/profile`} className="py-1 text-xs font-semibold text-flare hover:underline">
+              Edit the profile
+            </Link>
+          </div>
+          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+            <dt className="text-muted">Contact</dt>
+            <dd className="text-bone">{[facility.contact, facility.phone, facility.email].filter(Boolean).join(" · ") || "Not filled in yet"}</dd>
+            <dt className="text-muted">Where</dt>
+            <dd className="text-bone">{facility.state || "Not filled in yet"}</dd>
+            {/* Counts left blank at onboarding are stored as 0, and printed "0 flower" above three flower rooms. */}
+            <dt className="text-muted">Rooms</dt>
+            <dd className="text-bone">
+              {typedRooms || "Not filled in yet"}
+              {flower.length > 0 && flower.length !== facility.flowerRooms && (
+                <span className="text-muted">
+                  {" "}
+                  · {flower.length} flower room{flower.length === 1 ? "" : "s"} added here
+                </span>
+              )}
+            </dd>
+            <dt className="text-muted">Lights</dt>
+            <dd className="text-bone">
+              {facility.lightsTotal ? `${facility.lightsTotal} flowering${facility.canopySqft ? ` over ${facility.canopySqft.toLocaleString("en-US")} sq ft` : ""}` : "Not filled in yet"}
+            </dd>
+            <dt className="text-muted">Irrigation</dt>
+            <dd className="text-bone">{facility.equipment.irrigation || "Not filled in yet"}</dd>
+          </dl>
+        </div>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="eyebrow">Sensor platforms</h2>
+            <Link href={`${base}/profile#sensors`} className="py-1 text-xs font-semibold text-flare hover:underline">
+              {sensors.length ? "Edit the platforms" : "Add a platform"}
+            </Link>
+          </div>
+          {sensors.length ? (
+            <ul className="mt-3 space-y-2 text-sm">
+              {sensors.map((s, i) => (
+                <li key={i} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                  <span className="flex items-center gap-2 font-semibold text-bone">
+                    <span className={`dot ${s.liveUrl || s.key ? "dot-ok" : "dot-warn"}`} aria-hidden="true" />
+                    {s.platform}
+                  </span>
+                  <span className="text-muted">
+                    {s.access || "Access not set up"}
+                    {s.key ? " · API key on file" : ""}
+                  </span>
+                  {s.liveUrl && (
+                    <a href={s.liveUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-flare hover:underline">
+                      Open {s.platform} live graphs
+                    </a>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 text-sm text-muted">{facility.equipment.sensors || "No platform recorded yet. Aroya, Growlink and TrolMaster are set up on the profile."}</p>
+          )}
+        </div>
+      </section>
     </Shell>
   );
 }

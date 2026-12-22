@@ -260,6 +260,19 @@ the software could only say "the grower".
   (`DEMO_PEOPLE` in `lib/demo.ts`), and no lead, so the demo's shared
   passcode still opens every screen.
 
+**A panel at the top of a facility's home** (`components/TodayPanel.tsx`),
+one version for each side, made from facts the page already had:
+
+- The grower reads "Today's work": what the consultant assigned, then each
+  room with something still open, how much of its list is done, the first
+  three open lines by name, and the one button that opens its entry.
+- The consultant reads "Where it stands": four counts (to review, with the
+  grower, missing, out of range), the outstanding flags, and one line per
+  room with its day, its status, its last entry and how many of its entries
+  wait for review.
+- The facility profile card, which used to open the page, is at the foot.
+  It is reference, and nothing in it changes day to day.
+
 Not built from the review: reading an uploaded worksheet with AI. That needs
 a paid AI service called from the app, which Kevin has ruled out so far.
 

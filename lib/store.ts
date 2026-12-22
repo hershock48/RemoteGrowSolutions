@@ -244,6 +244,12 @@ export const store = {
     const { rows } = await d.query(`SELECT data FROM events WHERE data->>'source' = 'review' AND data->>'doneAt' IS NULL ORDER BY date ASC`);
     return rows.map((r) => r.data as CalEvent);
   },
+  /** One facility's actions assigned from a review and not ticked done yet. */
+  async openReviewActionsOf(facilityId: string): Promise<CalEvent[]> {
+    const d = await db();
+    const { rows } = await d.query(`SELECT data FROM events WHERE facility_id = $1 AND data->>'source' = 'review' AND data->>'doneAt' IS NULL ORDER BY date ASC`, [facilityId]);
+    return rows.map((r) => r.data as CalEvent);
+  },
   /** Every facility's reports for the weeks starting on or after `weekOf`. */
   async reportsOfAllSince(weekOf: string): Promise<Report[]> {
     const d = await db();
