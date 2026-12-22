@@ -270,11 +270,11 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
       <a href={live.liveUrl} target="_blank" rel="noopener noreferrer" className="btn-small">
         Open {what} live in {live.platform}
       </a>
-    ) : (
+    ) : setup ? (
       <Link href={`${base}/profile#sensors`} className="py-1 text-xs font-semibold text-flare hover:underline">
         Connect {platform || "a sensor platform"} for live {what}
       </Link>
-    );
+    ) : null;
 
   // The actions the consultant assigned from this room's entries (lib/review.ts), by id, for the line under each entry.
   const reviewActions = new Map([...open, ...upcoming].filter((e) => e.source === "review").map((e) => [e.id, e]));
@@ -577,7 +577,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
                     {e.title}
                     <span className="ml-2 text-xs text-muted">{e.owner === "rgs" ? "consultant" : "grower"}</span>
                   </span>
-                  <form action={deleteEvent}>
+                  <form action={deleteEvent} hidden={e.source === "review" && viewer !== "rgs"}>
                     <input type="hidden" name="slug" value={facility.slug} />
                     <input type="hidden" name="id" value={e.id} />
                     <input type="hidden" name="back" value={`${here}#tasks`} />
@@ -764,7 +764,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           {liveLink("irrigation graphs")}
         </div>
         <div className="card mt-4 p-4 sm:p-5">
-          <ScheduleView room={room} editHref={`${here}/edit#schedule`} advisory={advisory} />
+          <ScheduleView room={room} editHref={setup ? `${here}/edit#schedule` : undefined} advisory={advisory} />
         </div>
         {judged !== room && <p className="mt-4 text-xs text-muted">The charts below are the last run's, against the targets the room had when that run ended.</p>}
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
@@ -1063,10 +1063,15 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           )}
           {lightsOn === null && room.kind === "flower" && (
             <p className="mt-2 text-xs text-muted">
-              The lighting and irrigation schedule is not on the profile yet.{" "}
-              <Link href={`${here}/edit#schedule`} className="font-semibold text-flare hover:underline">
-                Add the schedule
-              </Link>
+              The lighting and irrigation schedule is not on the profile yet.
+              {setup && (
+                <>
+                  {" "}
+                  <Link href={`${here}/edit#schedule`} className="font-semibold text-flare hover:underline">
+                    Add the schedule
+                  </Link>
+                </>
+              )}
             </p>
           )}
         </div>

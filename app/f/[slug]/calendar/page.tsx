@@ -93,7 +93,10 @@ export default async function Calendar({ params, searchParams }: { params: Promi
   // list links here too), so fall back to a lookup, scoped to this facility.
   const inWeek = editId ? events.find((e) => e.id === editId) : undefined;
   const fetched = editId && !inWeek ? await store.event(editId) : null;
-  const editing = inWeek ?? (fetched && fetched.facilityId === facility.id ? fetched : undefined);
+  const found = inWeek ?? (fetched && fetched.facilityId === facility.id ? fetched : undefined);
+  // An action the consultant assigned from a review is his to change or remove. The grower ticks it done.
+  const assigned = !!found && found.source === "review" && viewer !== "rgs";
+  const editing = assigned ? undefined : found;
   // A run's own flip and harvest keep their kind and room: recording the
   // harvest finds its item by both.
   const locked = !!editing && isRunItem(editing);
@@ -245,7 +248,12 @@ export default async function Calendar({ params, searchParams }: { params: Promi
               {said}
             </Notice>
           )}
-          {editId && !editing && (
+          {assigned && (
+            <Notice tone="info" className="mb-4">
+              Your consultant assigned &ldquo;{found?.title}&rdquo;. Tick it done when it is. Only your consultant changes or removes it.
+            </Notice>
+          )}
+          {editId && !editing && !assigned && (
             <Notice tone="info" className="mb-4">
               That item is not on the calendar any more.
             </Notice>

@@ -4,6 +4,7 @@ import Shell from "@/components/Shell";
 import CheckinForm from "@/components/CheckinForm";
 import Notice from "@/components/Notice";
 import { loadDashboard, requireFacility } from "@/lib/load";
+import { canSetup } from "@/lib/people";
 import { store } from "@/lib/store";
 import { addDays, flowerDay, fmtDay, fmtDayName, isISODate } from "@/lib/dates";
 import { lastWeekdayBefore } from "@/lib/entry";
@@ -20,7 +21,7 @@ export default async function Entry({ params, searchParams }: { params: Promise<
   const { slug } = await params;
   // A name given twice in the address comes as a list. The first is read, as the page's script reads it.
   const sp = Object.fromEntries(Object.entries(await searchParams).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])) as { room?: string; day?: string; err?: string; saved?: string };
-  const { facility, viewer, today } = await requireFacility(slug);
+  const { facility, viewer, today, who } = await requireFacility(slug);
   const d = await loadDashboard(facility, today);
   const base = `/f/${facility.slug}`;
   const room = sp.room ? d.rooms.find((r) => r.id === sp.room) : undefined;
@@ -46,9 +47,11 @@ export default async function Entry({ params, searchParams }: { params: Promise<
               <Link href={`${base}/rooms/${archived.id}`} className="btn-small hit">
                 Open {archived.name}
               </Link>
-              <Link href={`${base}/rooms/${archived.id}/edit`} className="btn-small hit">
-                Room profile
-              </Link>
+              {canSetup(who, facility) && (
+                <Link href={`${base}/rooms/${archived.id}/edit`} className="btn-small hit">
+                  Room profile
+                </Link>
+              )}
             </p>
           </Notice>
         )}

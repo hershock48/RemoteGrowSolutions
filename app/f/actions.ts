@@ -1002,6 +1002,8 @@ export async function saveEvent(fd: FormData): Promise<void> {
   const id = str(fd, "id", 40);
   const existing = id ? await store.event(id) : null;
   if (existing && existing.facilityId !== facility.id) redirect(back);
+  // An action assigned from a review (lib/review.ts) is the consultant's to change. The grower ticks it.
+  if (existing?.source === "review" && viewer !== "rgs") redirect(back);
   // A run's own flip or planned harvest takes the run's date with it (runs
   // cluster, RA06). It runs before anything is written, so a date the run
   // refuses saves nothing. The change form's back already names the item, so
@@ -1065,10 +1067,11 @@ export async function toggleEvent(fd: FormData): Promise<void> {
 }
 
 export async function deleteEvent(fd: FormData): Promise<void> {
-  const { facility, who } = await gate(str(fd, "slug", 40));
+  const { facility, viewer, who } = await gate(str(fd, "slug", 40));
   const base = `/f/${facility.slug}`;
   const e = await store.event(str(fd, "id", 40));
-  if (e && e.facilityId === facility.id) {
+  // An action assigned from a review is removed by the consultant only: the grower ticks it done.
+  if (e && e.facilityId === facility.id && !(e.source === "review" && viewer !== "rgs")) {
     await store.deleteEvent(e.id);
     await record({ facility, who }, `removed the calendar item "${e.title}"`);
   }

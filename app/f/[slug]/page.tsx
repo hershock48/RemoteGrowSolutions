@@ -7,6 +7,7 @@ import { TodayList, WeekStrip } from "@/components/TaskList";
 import TodayPanel from "@/components/TodayPanel";
 import { loadBoard } from "@/lib/board";
 import { requireFacility } from "@/lib/load";
+import { canSetup } from "@/lib/people";
 import { nowOf, runEntries } from "@/lib/now";
 import { REVIEW_WINDOW_DAYS } from "@/lib/review";
 import { readingMarks, type Mark } from "@/lib/rules";
@@ -57,7 +58,9 @@ export default async function Home({ params, searchParams }: { params: Promise<{
   const { slug } = await params;
   // Somebody on the crew who opened a setup page lands here (lib/people.ts).
   const crewNote = (await searchParams).note === "crew";
-  const { facility, viewer, today } = await requireFacility(slug);
+  const { facility, viewer, today, who } = await requireFacility(slug);
+  // The profile is setup, which the crew does not change (lib/people.ts): they read it here without its edit links.
+  const setup = canSetup(who, facility);
   const board = (await loadBoard(facility.id, today))!;
   const d = board.dash;
   // The newest report this viewer may read, and two yes-or-no answers for the
@@ -351,9 +354,11 @@ export default async function Home({ params, searchParams }: { params: Promise<{
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="eyebrow">Facility profile</h2>
-            <Link href={`${base}/profile`} className="py-1 text-xs font-semibold text-flare hover:underline">
-              Edit the profile
-            </Link>
+            {setup && (
+              <Link href={`${base}/profile`} className="py-1 text-xs font-semibold text-flare hover:underline">
+                Edit the profile
+              </Link>
+            )}
           </div>
           <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted">Contact</dt>
@@ -382,9 +387,11 @@ export default async function Home({ params, searchParams }: { params: Promise<{
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="eyebrow">Sensor platforms</h2>
-            <Link href={`${base}/profile#sensors`} className="py-1 text-xs font-semibold text-flare hover:underline">
-              {sensors.length ? "Edit the platforms" : "Add a platform"}
-            </Link>
+            {setup && (
+              <Link href={`${base}/profile#sensors`} className="py-1 text-xs font-semibold text-flare hover:underline">
+                {sensors.length ? "Edit the platforms" : "Add a platform"}
+              </Link>
+            )}
           </div>
           {sensors.length ? (
             <ul className="mt-3 space-y-2 text-sm">
