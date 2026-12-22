@@ -70,12 +70,13 @@ const fileStyle =
   "block w-full text-sm text-muted file:mr-3 file:min-h-[44px] file:rounded-full file:border file:border-edge file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-bone disabled:opacity-50";
 
 /**
- * On an advisory room, the runoff reads and substrate boxes sit behind one
- * line that opens them. The boxes stay in the form while it is shut, so what
- * they hold is still sent and KeepTyped still keeps it. On a flower room this
- * draws its children as they are.
+ * Boxes behind one line that opens them. On an advisory room that is the
+ * runoff reads and the substrate boxes together; on a flower room, since
+ * 2026-12-22, each of the two has its own line. The boxes stay in the form
+ * while it is shut, so what they hold is still sent and KeepTyped still keeps
+ * it. With `when` false this draws its children as they are.
  */
-function Fold({ when, open, children }: { when: boolean; open: boolean; children: ReactNode }) {
+function Fold({ when, open, title, note, children }: { when: boolean; open: boolean; title: string; note: string; children: ReactNode }) {
   if (!when) return <>{children}</>;
   return (
     <details
@@ -96,7 +97,7 @@ function Fold({ when, open, children }: { when: boolean; open: boolean; children
     >
       <summary className="card flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 px-5 py-3 text-sm font-semibold text-bone [&::-webkit-details-marker]:hidden">
         <span>
-          Runoff reads and substrate <span className="font-normal text-muted">(optional, for a day you took them)</span>
+          {title} <span className="font-normal text-muted">({note})</span>
         </span>
         <span aria-hidden="true" className="text-flare transition-transform group-open:rotate-90 motion-reduce:transition-none">
           ▸
@@ -114,6 +115,7 @@ export default function CheckinForm({
   dayLabel,
   existing,
   previous,
+  previousLabel,
   dayOfFlower,
   photos,
   scheduleMl,
@@ -130,6 +132,8 @@ export default function CheckinForm({
   dayLabel: string;
   existing?: Checkin;
   previous?: Checkin;
+  /** The day of `previous`, as the feed button names it: "Mon Dec 21". */
+  previousLabel?: string;
   dayOfFlower?: number;
   photos: boolean;
   /** The day's applied volume per plant from the room's schedule, or 0 when it has none. */
@@ -504,6 +508,33 @@ export default function CheckinForm({
      of those readings or a refusal points at one, so nothing saved is hidden. */
   const advisory = room.kind !== "flower";
   const foldOpen = !!existing?.zones?.length || !!existing?.sheetUrl || fieldsFor("substrate").some((f) => existing?.[f.id as keyof Checkin] !== undefined) || /^z\d/.test(err ?? "") || fieldsFor("substrate").some((f) => f.id === err);
+  /* A flower room's form, since 2026-12-22 (the review Jake sent, through
+     Kevin: "dozens of manual input fields"). The sheet photo is the day's
+     runoff, so the zone boxes, nine to a zone, wait behind one line. They are
+     open when today's entry already has a typed read, when a refusal points
+     at one, and where there is nowhere to keep a photo. The substrate boxes
+     are open for a room whose last entry had one typed, and shut for a room
+     that reads substrate on its sensors. */
+  const zonesOpen = !photos || !!existing?.zones?.length || /^z\d/.test(err ?? "");
+  const hasSubstrate = (c?: Checkin) => fieldsFor("substrate").some((f) => c?.[f.id as keyof Checkin] !== undefined);
+  const substrateOpen = hasSubstrate(existing) || hasSubstrate(previous) || fieldsFor("substrate").some((f) => f.id === err);
+  /* The feed rarely changes from one day to the next, so one press puts the
+     last entry's feed numbers in the boxes, where the grower sees them before
+     saving. Offered while a feed box that the last entry filled is empty. */
+  const feedIds = fieldsFor("irrigation")
+    .map((f) => f.id)
+    .filter((id) => typeof previous?.[id as keyof Checkin] === "number" && existing?.[id as keyof Checkin] === undefined);
+  const fillFeed = () => {
+    const form = formRef.current;
+    if (!form || !previous) return;
+    for (const id of feedIds) {
+      const box = form.elements.namedItem(id);
+      if (!(box instanceof HTMLInputElement) || box.value.trim()) continue;
+      box.value = String(previous[id as keyof Checkin]);
+      // The form's own onInput reads it as typed: the range check, the runoff sum, KeepTyped.
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  };
   const observations = (
     <fieldset className="card p-5">
       <legend className="eyebrow px-1">Observations</legend>
@@ -638,6 +669,11 @@ export default function CheckinForm({
       <fieldset className="card p-5">
         <legend className="eyebrow px-1">{GROUPS.irrigation}</legend>
         <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{fieldsFor("irrigation").map(number)}</div>
+        {feedIds.length > 0 && previous && (
+          <button type="button" className="btn-small hit mt-3" onClick={fillFeed}>
+            Same feed as {previousLabel ?? "the last entry"}
+          </button>
+        )}
         <p className="mt-3 text-sm text-muted">
           {hasSchedule
             ? `From the room profile: ${feeds} feeds a day, ${ml(scheduleMl)} mL per plant, through ${room.emittersPerPlant} dripper${room.emittersPerPlant === 1 ? "" : "s"} at ${room.emitterGph} GPH.`
@@ -647,7 +683,8 @@ export default function CheckinForm({
         </p>
       </fieldset>
 
-      <Fold when={advisory} open={foldOpen}>
+      <Fold when={advisory} open={foldOpen} title="Runoff reads and substrate" note="optional, for a day you took them">
+      <Fold when={!advisory} open={zonesOpen} title="Type the runoff reads" note={`${zones * ZONE_SLOTS.length * ZONE_PARTS.length} boxes, for the charts and the flags`}>
       <fieldset className="card p-5">
         <legend className="eyebrow px-1">Runoff by feed zone</legend>
         <p className="mt-2 max-w-3xl text-sm text-muted">
@@ -732,11 +769,14 @@ export default function CheckinForm({
         </dl>
         {advisory && <div className="mt-4 rounded-lg border border-line p-3">{sheetBox}</div>}
       </fieldset>
+      </Fold>
 
+      <Fold when={!advisory} open={substrateOpen} title="Substrate readings" note="for a room read by hand, not by its sensors">
       <fieldset className="card p-5">
         <legend className="eyebrow px-1">{GROUPS.substrate}</legend>
         <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{fieldsFor("substrate").map(number)}</div>
       </fieldset>
+      </Fold>
       </Fold>
 
       {!advisory && observations}

@@ -136,6 +136,7 @@ export default async function Entry({ params, searchParams }: { params: Promise<
           dayLabel={fmtDayName(day, today)}
           existing={existing}
           previous={previous}
+          previousLabel={previous ? fmtDayName(previous.day, today) : undefined}
           dayOfFlower={dof}
           photos={!!process.env.BLOB_READ_WRITE_TOKEN}
           scheduleMl={built.dailyMl}
