@@ -169,6 +169,33 @@ reads inside the fold. The box is drawn once either way
 Checked on a production build at phone width with uploads off, then on the
 live site with uploads on.
 
+## The review of 2026-12-22, and what was built from it
+
+Jake had the consultant side read by ChatGPT and sent Kevin the result. It
+found no fault in the code: every fault it named in the demo came from sample
+data last rebuilt on Nov 27. Its list of changes was built the same day, on
+Kevin's word ("just build those features"). What each one is:
+
+**The room page is tabs** (`components/RoomTabs.tsx`). Overview, Tasks,
+Runoff, Irrigation, Environment, Videos, Entries and Run. The page was one
+scroll of ten sections with a row of links that jumped down it. Every panel is
+still in the page the server sends and one shows at a time, so a link written
+against the long page (`#entries`, `#run`, `#chart-temp`, the redirect after
+a save) opens the tab that holds that id and goes to it. The old Irrigation
+section is two tabs: Runoff has the feed against runoff EC, runoff % and the
+reads by zone; Irrigation has the schedule, dryback, the substrate sensors and
+the sensor upload. Printed, every panel shows.
+
+**The entry form is shorter on a flower room** (`components/CheckinForm.tsx`).
+This changes "a flower room's form is as it was" above, on his word. The sheet
+photo is the day's runoff, so the zone boxes (nine to a zone, 36 in a
+four-zone room) wait behind one line, "Type the runoff reads". They are open
+when the day's entry already has a typed read, when a refusal points at one,
+and on a site with nowhere to keep a photo. The substrate boxes fold the same
+way and are open for a room whose last entry had one typed. "Same feed as
+Mon Dec 21" puts the last entry's feed numbers in the empty feed boxes, where
+the grower sees them before saving. Nothing about what is saved changed.
+
 **Photos are made smaller on the phone first** (`components/shrinkImage.ts`).
 The form now carries two photos, and the hosting refuses a request over about
 4.5 MB whole, typed readings and all. Each is redrawn at 2,200 pixels on its

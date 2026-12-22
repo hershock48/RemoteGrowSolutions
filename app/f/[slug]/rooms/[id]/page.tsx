@@ -17,7 +17,7 @@ import { TodayList, WeekGrid } from "@/components/TaskList";
 import ConfirmButton from "@/components/ConfirmButton";
 import Notice from "@/components/Notice";
 import { BoxError, RunDate } from "@/components/RunFields";
-import SectionNav from "@/components/SectionNav";
+import RoomTabs from "@/components/RoomTabs";
 import StatusMark from "@/components/StatusMark";
 import { changeLine, changeWords } from "@/lib/roomform";
 import { deleteEvent, endCycle, saveEvent, startCycle, toggleEvent, uploadSeries } from "@/app/f/actions";
@@ -62,7 +62,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 const MESSAGES: Record<string, string> = {
   checkin: "Saved. The checklist below has been updated.",
   cleared: "Everything was cleared, so that day has no entry now.",
-  export: "Export added. It is drawn above, under irrigation or environment.",
+  export: "Export added. Substrate readings are drawn above, and temperature, RH, VPD and CO₂ on the Environment tab.",
   "export-removed": "Export removed.",
   room: "The room profile is saved.",
   added: "Room added.",
@@ -183,7 +183,7 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
   const rhS = rhSeries(rs, judged);
   const any = (...groups: Series[][]) => groups.some((g) => g.some((q) => q.points.length > 0));
   // A flower room always shows its charts, empty or not, so the page keeps its shape from day 1.
-  const feedCharts = !advisory || any(ec, runoffPctSeries, dryback);
+  const runoffCharts = !advisory || any(ec, runoffPctSeries);
   const envCharts = !advisory || any(temp, rhS, vpd, co2);
   const windowNote = `The ${DATED_WINDOW_DAYS} days up to the newest entry, by date.`;
   // The run's latest values of a reading, oldest first: the line under its
@@ -273,6 +273,9 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
       </Link>
     );
 
+  const landed = WHERE[sp.saved ?? ""] ?? WHERE[sp.err ?? ""];
+  const initialTab = landed === "graphs" ? "irrigation" : landed ? "tasks" : savedRun || sp.run || sp.with || (sp.err && runErr) ? "run" : "overview";
+
   return (
     <Shell facility={facility} viewer={viewer} backend={store.backend} current="/rooms">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -329,17 +332,6 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         </ol>
       )}
 
-      <SectionNav
-        links={[
-          ["#tasks", "Tasks"],
-          ["#irrigation", "Irrigation"],
-          ["#environment", "Environment"],
-          ["#videos", "Videos"],
-          ["#entries", "Entries"],
-          ...(advisory && !past.length ? [] : ([["#run", advisory ? "Past runs" : "Run"]] as [string, string][])),
-        ]}
-      />
-
       {sp.saved && store.backend === "pglite-memory" && (
         <p className="warn-band mt-6" role="status">
           This is the demo, which has no database. What you just saved may not appear below. On a site with its database attached, it shows at once.
@@ -347,6 +339,21 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
       )}
       {sp.saved && !WHERE[sp.saved] && !RUN_SAVED.has(sp.saved) && <Notice className="mt-3">{MESSAGES[sp.saved] ?? "Saved."}</Notice>}
 
+      {/* The page as tabs (components/RoomTabs.tsx). Every panel is sent; one shows. */}
+      <RoomTabs
+        initial={initialTab}
+        tabs={[
+          ["overview", "Overview"],
+          ["tasks", "Tasks"],
+          ["runoff", "Runoff"],
+          ["irrigation", "Irrigation"],
+          ["environment", "Environment"],
+          ["videos", "Videos"],
+          ["entries", "Entries"],
+          ...(advisory && !past.length ? [] : ([["run", advisory ? "Past runs" : "Run"]] as [string, string][])),
+        ]}
+      >
+      <div data-panel="overview" id="overview">
       {/* ── Latest readings, as rings ── */}
       <section aria-label="Latest readings" className="card mt-6 p-4 sm:p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -474,7 +481,10 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         </div>
       </section>
 
+      </div>
+
       {/* ── Tasks ── */}
+      <div data-panel="tasks">
       <section id="tasks" className="mt-10 scroll-mt-28">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-2xl text-bone">Tasks</h2>
@@ -611,21 +621,20 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         </div>
       </section>
 
-      {/* ── Irrigation ── */}
-      <section id="irrigation" className="mt-12 scroll-mt-28">
+      </div>
+
+      {/* ── Runoff ── The feed against what comes out of the pot, and the reads by zone. */}
+      <div data-panel="runoff">
+      <section id="runoff" className="mt-12 scroll-mt-28">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-2xl text-bone">Irrigation</h2>
+          <h2 className="text-2xl text-bone">Runoff</h2>
           {liveLink("irrigation graphs")}
         </div>
-        <div className="card mt-4 p-4 sm:p-5">
-          <ScheduleView room={room} editHref={`${here}/edit#schedule`} advisory={advisory} />
-        </div>
-        {judged !== room && <p className="mt-6 text-xs text-muted">The charts below are the last run's, against the targets the room had when that run ended.</p>}
-
-        {!feedCharts && <p className="card mt-6 px-5 py-4 text-sm text-muted">No feed, runoff or dryback readings entered yet. They are charted here by date once an entry has them.</p>}
-        {feedCharts && advisory && <p className="mt-6 text-xs text-muted">{windowNote}</p>}
-        {feedCharts && (
-        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        {judged !== room && <p className="mt-4 text-xs text-muted">The charts below are the last run's, against the targets the room had when that run ended.</p>}
+        {!runoffCharts && <p className="card mt-4 px-5 py-4 text-sm text-muted">No feed or runoff readings entered yet. They are charted here by date once an entry has them.</p>}
+        {runoffCharts && advisory && <p className="mt-4 text-xs text-muted">{windowNote}</p>}
+        {runoffCharts && (
+        <div className="mt-4 grid gap-6 lg:grid-cols-2">
           {(!advisory || any(ec)) && (
           <div id="chart-ec" className="card min-w-0 scroll-mt-28 p-4 sm:p-5 lg:col-span-2">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -654,15 +663,6 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
             <p className="text-xs text-muted">Target {jt.runoffPct[0]} to {jt.runoffPct[1]}</p>
             <div className="mt-2">
               <LineChart series={runoffPctSeries} width={400} height={240} ariaLabel={`Runoff percentage for ${room.name}`} {...byDate(runoffPctSeries)} />
-            </div>
-          </div>
-          )}
-          {(!advisory || any(dryback)) && (
-          <div className="card min-w-0 p-4 sm:p-5">
-            <h3 className="text-lg text-bone">Dryback %</h3>
-            <p className="text-xs text-muted">Growers enter dryback with each day&apos;s readings. The room profile has no dryback target.</p>
-            <div className="mt-2">
-              <LineChart series={dryback} width={400} height={240} marker={day ?? undefined} ariaLabel={`Dryback for ${room.name} by ${advisory ? "date" : "flower day"}`} {...byDate(dryback)} />
             </div>
           </div>
           )}
@@ -744,6 +744,32 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         </div>
         )}
 
+      </section>
+      </div>
+
+      {/* ── Irrigation ── The schedule, dryback, and the substrate sensors. */}
+      <div data-panel="irrigation">
+      <section id="irrigation" className="mt-12 scroll-mt-28">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-2xl text-bone">Irrigation</h2>
+          {liveLink("irrigation graphs")}
+        </div>
+        <div className="card mt-4 p-4 sm:p-5">
+          <ScheduleView room={room} editHref={`${here}/edit#schedule`} advisory={advisory} />
+        </div>
+        {judged !== room && <p className="mt-4 text-xs text-muted">The charts below are the last run's, against the targets the room had when that run ended.</p>}
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          {(!advisory || any(dryback)) && (
+          <div className="card min-w-0 p-4 sm:p-5">
+            <h3 className="text-lg text-bone">Dryback %</h3>
+            <p className="text-xs text-muted">Growers enter dryback with each day&apos;s readings. The room profile has no dryback target.</p>
+            <div className="mt-2">
+              <LineChart series={dryback} width={400} height={240} marker={day ?? undefined} ariaLabel={`Dryback for ${room.name} by ${advisory ? "date" : "flower day"}`} {...byDate(dryback)} />
+            </div>
+          </div>
+          )}
+        </div>
+
         {substrate.map((s, i) => (
           <div key={s.id} id={i === 0 ? "chart-substrate" : undefined} className="card mt-6 scroll-mt-28 p-4 sm:p-5">
             <h3 className="text-lg text-bone">Substrate sensors</h3>
@@ -754,6 +780,47 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         ))}
       </section>
 
+      {/* ── Sensor exports ── */}
+      <section id="graphs" className="card mt-10 scroll-mt-28 p-4 sm:p-5">
+        <h2 className="text-lg text-bone">{room.archivedAt ? "Sensor graphs" : "Add a sensor graph"}</h2>
+        {sp.saved && WHERE[sp.saved] === "graphs" && <Notice className="mt-3">{MESSAGES[sp.saved]}</Notice>}
+        {sp.err && WHERE[sp.err] === "graphs" && <Notice tone="error" className="mt-3">{ERRORS[sp.err]}</Notice>}
+        {room.archivedAt ? (
+          <p className="mt-1 max-w-3xl text-sm text-muted">Archived, so it takes no new exports. To add one, untick Archive on its profile.</p>
+        ) : (
+          <>
+            <p className="mt-1 max-w-3xl text-sm text-muted">
+              Export the room from {platform || "Aroya, Growlink or TrolMaster"} as a CSV and upload it. Water content, substrate EC, temperature, RH, VPD and CO₂ columns are read by their headers. Substrate readings are drawn above, and the rest on the Environment tab. Readings from an earlier run are drawn on that run&apos;s page.
+            </p>
+            <form action={uploadSeries} className="mt-4 grid gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end">
+              {/* A refused paste comes back into the box (KeepTyped); a picked file cannot. */}
+              <KeepTyped id={`${facility.slug}:export:${room.id}`} done={sp.saved === "export"} />
+              <OnceToken />
+              <input type="hidden" name="slug" value={facility.slug} />
+              <input type="hidden" name="roomId" value={room.id} />
+              <div>
+                <label className="label" htmlFor="export">
+                  CSV export, up to 3 MB
+                </label>
+                <ExportField id="export" name="export" className="block w-full text-sm text-muted file:mr-3 file:rounded-full file:border file:border-edge file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-bone" />
+              </div>
+              <div>
+                <label className="label" htmlFor="paste">
+                  Or paste the rows
+                </label>
+                <textarea id="paste" name="paste" className="field min-h-[44px]" rows={1} placeholder="time,wc,ec" />
+              </div>
+              <SubmitButton className="btn-ghost" pendingText="Uploading…">
+                Upload and draw
+              </SubmitButton>
+            </form>
+          </>
+        )}
+      </section>
+
+      </div>
+
+      <div data-panel="environment">
       {/* ── Environment ── */}
       <section id="environment" className="mt-12 scroll-mt-28">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -790,47 +857,19 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
             </div>
           </div>
         ))}
-      </section>
-
-      {/* ── Sensor exports ── */}
-      <section id="graphs" className="card mt-10 scroll-mt-28 p-4 sm:p-5">
-        <h2 className="text-lg text-bone">{room.archivedAt ? "Sensor graphs" : "Add a sensor graph"}</h2>
-        {sp.saved && WHERE[sp.saved] === "graphs" && <Notice className="mt-3">{MESSAGES[sp.saved]}</Notice>}
-        {sp.err && WHERE[sp.err] === "graphs" && <Notice tone="error" className="mt-3">{ERRORS[sp.err]}</Notice>}
-        {room.archivedAt ? (
-          <p className="mt-1 max-w-3xl text-sm text-muted">Archived, so it takes no new exports. To add one, untick Archive on its profile.</p>
-        ) : (
-          <>
-            <p className="mt-1 max-w-3xl text-sm text-muted">
-              Export the room from {platform || "Aroya, Growlink or TrolMaster"} as a CSV and upload it. Water content, substrate EC, temperature, RH, VPD and CO₂ columns are read by their headers and drawn above, under irrigation or environment. Readings from an earlier run are drawn on that run&apos;s page.
-            </p>
-            <form action={uploadSeries} className="mt-4 grid gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end">
-              {/* A refused paste comes back into the box (KeepTyped); a picked file cannot. */}
-              <KeepTyped id={`${facility.slug}:export:${room.id}`} done={sp.saved === "export"} />
-              <OnceToken />
-              <input type="hidden" name="slug" value={facility.slug} />
-              <input type="hidden" name="roomId" value={room.id} />
-              <div>
-                <label className="label" htmlFor="export">
-                  CSV export, up to 3 MB
-                </label>
-                <ExportField id="export" name="export" className="block w-full text-sm text-muted file:mr-3 file:rounded-full file:border file:border-edge file:bg-ink file:px-4 file:py-2 file:text-sm file:font-semibold file:text-bone" />
-              </div>
-              <div>
-                <label className="label" htmlFor="paste">
-                  Or paste the rows
-                </label>
-                <textarea id="paste" name="paste" className="field min-h-[44px]" rows={1} placeholder="time,wc,ec" />
-              </div>
-              <SubmitButton className="btn-ghost" pendingText="Uploading…">
-                Upload and draw
-              </SubmitButton>
-            </form>
-          </>
+        {!room.archivedAt && (
+          <p className="mt-4 text-sm text-muted">
+            A sensor export is drawn here once it is uploaded.{" "}
+            <a href="#graphs" className="hit font-semibold text-flare hover:underline">
+              Add a sensor graph
+            </a>
+          </p>
         )}
       </section>
+      </div>
 
       {/* ── Videos ── */}
+      <div data-panel="videos">
       <section id="videos" className="mt-12 scroll-mt-28">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-2xl text-bone">Canopy videos and photos</h2>
@@ -846,7 +885,10 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         </div>
       </section>
 
+      </div>
+
       {/* ── Entries ── */}
+      <div data-panel="entries">
       <section id="entries" className="mt-12 scroll-mt-28">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-2xl text-bone">Entries by date</h2>
@@ -880,8 +922,11 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
         </div>
       </section>
 
+      </div>
+
       {/* ── The run ── An advisory room has no run. One that was a flower room once keeps its past runs. */}
       {(!advisory || past.length > 0) && (
+      <div data-panel="run">
       <section id="run" className={`mt-12 grid scroll-mt-28 gap-6 ${advisory ? "" : "lg:grid-cols-2"}`}>
         {!advisory && (
         <div className="card p-5">
@@ -1013,7 +1058,9 @@ export default async function RoomPage({ params, searchParams }: { params: Promi
           )}
         </div>
       </section>
+      </div>
       )}
+      </RoomTabs>
     </Shell>
   );
 }

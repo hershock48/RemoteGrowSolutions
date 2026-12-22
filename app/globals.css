@@ -504,3 +504,32 @@ html:has(aside[data-open-today]) {
     scroll-margin-top: max(0px, calc(6rem - var(--shell-header, 3.6rem)));
   }
 }
+
+/* A room's page as tabs (components/RoomTabs.tsx). The server sends every
+   panel and one shows, so a link to any id on the page still has somewhere
+   to land. Printed, all of them show. */
+[data-room-tabs] {
+  scroll-margin-top: 3.25rem;
+}
+[data-room-tabs] > [data-panel] {
+  display: none;
+}
+[data-room-tabs][data-active="overview"] > [data-panel="overview"],
+[data-room-tabs][data-active="tasks"] > [data-panel="tasks"],
+[data-room-tabs][data-active="runoff"] > [data-panel="runoff"],
+[data-room-tabs][data-active="irrigation"] > [data-panel="irrigation"],
+[data-room-tabs][data-active="environment"] > [data-panel="environment"],
+[data-room-tabs][data-active="videos"] > [data-panel="videos"],
+[data-room-tabs][data-active="entries"] > [data-panel="entries"],
+[data-room-tabs][data-active="run"] > [data-panel="run"] {
+  display: block;
+}
+/* The first thing in a panel sits one step under the row of tabs. */
+[data-room-tabs] > [data-panel] > :first-child {
+  margin-top: 1.5rem;
+}
+@media print {
+  [data-room-tabs] > [data-panel] {
+    display: block;
+  }
+}
