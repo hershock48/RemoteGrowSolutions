@@ -159,6 +159,16 @@ reads, and the form says so. Nobody can tell from the app which zones are on
 the photo. Turning the photo into numbers would need a model reading
 handwriting, which is the API key this project does not use.
 
+**Where the sheet photo sits, since 2026-12-22.** On a flower room it is the
+first section of the entry form, "Runoff sheet", above Environment. It used to
+be the last thing in "Runoff by feed zone", past about forty boxes, and a
+review Jake ran on the software said the upload was hard to find. On a veg,
+mother or clone room runoff is optional, so the photo stays with the runoff
+reads inside the fold. The box is drawn once either way
+(`components/CheckinForm.tsx`, `sheetBox`), and what it saves is unchanged.
+Checked on a production build at phone width with uploads off, then on the
+live site with uploads on.
+
 **Photos are made smaller on the phone first** (`components/shrinkImage.ts`).
 The form now carries two photos, and the hosting refuses a request over about
 4.5 MB whole, typed readings and all. Each is redrawn at 2,200 pixels on its

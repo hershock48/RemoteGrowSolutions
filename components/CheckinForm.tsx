@@ -547,6 +547,43 @@ export default function CheckinForm({
     </fieldset>
   );
 
+  /* The photo of the paper runoff sheet. On a flower room it is the first thing
+     on the form (Jake, through Kevin, 2026-12-22): a grower who filled in the
+     paper sheet hands it in with one photo and is not sent past forty boxes to
+     find where. On an advisory room runoff is optional, so it stays with the
+     runoff reads in the fold. Drawn once either way: the box has one id. */
+  const sheetBox = (
+    <>
+      <label className={advisory ? "label" : "label mt-3"} htmlFor="sheet">
+        {advisory ? "Or a photo of the paper runoff sheet" : "A photo of the paper runoff sheet"}
+      </label>
+      {photos ? (
+        <>
+          {existing?.sheetUrl && <OnFile url={existing.sheetUrl} what="sheet photo" remove="sheetRemove" />}
+          <input
+            id="sheet"
+            name="sheet"
+            type="file"
+            accept="image/*"
+            aria-describedby="sheet-hint sheet-note"
+            onChange={(e) => void pick(e.currentTarget, setSheetNote, setSheetPick)}
+            className={fileStyle}
+          />
+          <span id="sheet-hint" className="hint">
+            Fill the frame with the sheet, in good light. The photo counts as the day&apos;s runoff on the checklist. The charts and the out-of-range flags only read typed numbers, so type them {advisory ? "" : "below "}as well when you can.
+            {existing?.sheetUrl ? " A new photo replaces the one on file." : ""}
+          </span>
+          {sheetPick && <Picked key={sheetPick.url} p={sheetPick} />}
+          <span id="sheet-note" role="status" className={sheetNote ? "error" : "sr-only"}>
+            {sheetNote}
+          </span>
+        </>
+      ) : (
+        <p className="text-sm text-muted">Photo uploads are not switched on for this site yet. Type the reads {advisory ? "above" : "below"}.</p>
+      )}
+    </>
+  );
+
   return (
     <>
     <form
@@ -585,6 +622,13 @@ export default function CheckinForm({
 
       {advisory && <p className="max-w-2xl text-sm text-muted">An advisory room. Fill in what you have, and leave the rest empty. Nothing here is required.</p>}
       {advisory && observations}
+
+      {!advisory && (
+        <fieldset className="card p-5">
+          <legend className="eyebrow px-1">Runoff sheet</legend>
+          {sheetBox}
+        </fieldset>
+      )}
 
       <fieldset className="card p-5">
         <legend className="eyebrow px-1">{GROUPS.environment}</legend>
@@ -686,35 +730,7 @@ export default function CheckinForm({
             sub={`Target ${t.runoffPct[0]} to ${t.runoffPct[1]}%, from the plant reads`}
           />
         </dl>
-        <div className="mt-4 rounded-lg border border-line p-3">
-          <label className="label" htmlFor="sheet">
-            Or a photo of the paper runoff sheet
-          </label>
-          {photos ? (
-            <>
-              {existing?.sheetUrl && <OnFile url={existing.sheetUrl} what="sheet photo" remove="sheetRemove" />}
-              <input
-                id="sheet"
-                name="sheet"
-                type="file"
-                accept="image/*"
-                aria-describedby="sheet-hint sheet-note"
-                onChange={(e) => void pick(e.currentTarget, setSheetNote, setSheetPick)}
-                className={fileStyle}
-              />
-              <span id="sheet-hint" className="hint">
-                Fill the frame with the sheet, in good light. The photo counts as the day&apos;s runoff on the checklist. The charts and the out-of-range flags only read typed numbers, so type them as well when you can.
-                {existing?.sheetUrl ? " A new photo replaces the one on file." : ""}
-              </span>
-              {sheetPick && <Picked key={sheetPick.url} p={sheetPick} />}
-              <span id="sheet-note" role="status" className={sheetNote ? "error" : "sr-only"}>
-                {sheetNote}
-              </span>
-            </>
-          ) : (
-            <p className="text-sm text-muted">Photo uploads are not switched on for this site yet. Type the reads above.</p>
-          )}
-        </div>
+        {advisory && <div className="mt-4 rounded-lg border border-line p-3">{sheetBox}</div>}
       </fieldset>
 
       <fieldset className="card p-5">
